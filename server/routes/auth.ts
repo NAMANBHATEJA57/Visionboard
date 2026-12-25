@@ -1,4 +1,6 @@
-import { eq } from 'drizzle-orm';
+import fs from 'node:fs';
+import path from 'node:path';
+import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -8,10 +10,11 @@ import {
   createSession,
   deleteSessionByToken,
   getCurrentUser,
+  hashToken,
   pickAvatarColor,
 } from '../auth/session.js';
 import type { AppDatabase } from '../db/index.js';
-import { users } from '../db/schema.js';
+import { assets, boards, sessions, users } from '../db/schema.js';
 import type { ServerConfig } from '../env.js';
 import {
   acceptPendingInvitesForEmail,
@@ -153,6 +156,94 @@ export function registerAuthRoutes(
   app.post('/api/auth/logout', async (req, reply) => {
     const token = req.cookies?.[config.sessionCookieName];
     deleteSessionByToken(db, token);
+    clearSessionCookie(config, reply);
+    return { ok: true };
+  });
+
+  app.patch('/api/auth/me', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    const parsed = z
+      .object({
+        displayName: z.string().trim().min(1).max(60).optional(),
+        avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+      })
+      .safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 'VALIDATION_ERROR', message: 'Invalid profile details.' });
+    }
+    const nextName = parsed.data.displayName ?? user.displayName;
+    const nextColor = parsed.data.avatarColor ?? user.avatarColor;
+    db.update(users)
+      .set({ displayName: nextName, avatarColor: nextColor })
+      .where(eq(users.id, user.id))
+      .run();
+    return { user: { ...user, displayName: nextName, avatarColor: nextColor } };
+  });
+
+  app.post('/api/auth/change-password', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    const parsed = z
+      .object({
+        currentPassword: z.string().min(1),
+        newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(128),
+      })
+      .safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({
+        code: 'VALIDATION_ERROR',
+        message: parsed.error.issues[0]?.message ?? 'Invalid password input.',
+      });
+    }
+    const row = db.select().from(users).where(eq(users.id, user.id)).get();
+    if (!row || !(await verifyPassword(parsed.data.currentPassword, row.passwordHash))) {
+      return reply.status(401).send({
+        code: 'INVALID_PASSWORD',
+        message: 'Current password did not match.',
+      });
+    }
+    const newHash = await hashPassword(parsed.data.newPassword);
+    db.update(users).set({ passwordHash: newHash }).where(eq(users.id, user.id)).run();
+    // Revoke all other sessions
+    const currentToken = req.cookies?.[config.sessionCookieName];
+    if (currentToken) {
+      db.delete(sessions)
+        .where(and(eq(sessions.userId, user.id), ne(sessions.idHash, hashToken(currentToken))))
+        .run();
+    }
+    return { ok: true };
+  });
+
+  app.delete('/api/auth/account', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    const parsed = z.object({ password: z.string().min(1) }).safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 'VALIDATION_ERROR', message: 'Enter your password to confirm.' });
+    }
+    const row = db.select().from(users).where(eq(users.id, user.id)).get();
+    if (!row || !(await verifyPassword(parsed.data.password, row.passwordHash))) {
+      return reply.status(401).send({ code: 'INVALID_PASSWORD', message: 'Password did not match.' });
+    }
+
+    // Delete uploaded files on disk owned by boards this user owns
+    const ownedBoards = db.select({ id: boards.id }).from(boards).where(eq(boards.ownerId, user.id)).all();
+    for (const b of ownedBoards) {
+      const boardAssets = db.select({ storageKey: assets.storageKey }).from(assets).where(eq(assets.boardId, b.id)).all();
+      for (const a of boardAssets) {
+        const fullPath = path.join(config.uploadsDir, path.basename(a.storageKey));
+        if (fs.existsSync(fullPath)) {
+          try {
+            fs.unlinkSync(fullPath);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    db.delete(users).where(eq(users.id, user.id)).run();
     clearSessionCookie(config, reply);
     return { ok: true };
   });

@@ -8,6 +8,7 @@ import type { AppDatabase } from '../db/index.js';
 import { assets, boards } from '../db/schema.js';
 import type { ServerConfig } from '../env.js';
 import {
+  canEditRole,
   clearSampleItems,
   createBoard,
   createBoardItem,
@@ -21,17 +22,23 @@ import {
 } from '../services/boardService.js';
 import type { CollaborationHub } from '../ws/hub.js';
 import { savePrivateAsset } from './assets.js';
-import { createItemInputSchema, itemPatchSchema } from '../../shared/types.js';
+import {
+  boardBackgroundSchema,
+  boardTemplateSchema,
+  createItemInputSchema,
+  itemPatchSchema,
+} from '../../shared/types.js';
 
 const createBoardSchema = z.object({
   title: z.string().trim().min(1).max(80).optional(),
   withSample: z.boolean().optional(),
+  templateId: boardTemplateSchema.optional(),
   initialItems: z.array(createItemInputSchema).max(200).optional(),
 });
 
 const patchBoardSchema = z.object({
   title: z.string().trim().min(1).max(80).optional(),
-  backgroundStyle: z.enum(['dotted', 'plain']).optional(),
+  backgroundStyle: boardBackgroundSchema.optional(),
 });
 
 export function registerBoardRoutes(
@@ -58,6 +65,7 @@ export function registerBoardRoutes(
     const result = createBoard(db, user.id, {
       title: parsed.data.title ?? 'Untitled board',
       withSample: parsed.data.withSample ?? false,
+      templateId: parsed.data.templateId,
       initialItems: parsed.data.initialItems,
     });
     return reply.status(201).send(result);
@@ -81,6 +89,9 @@ export function registerBoardRoutes(
 
     const role = getBoardRole(db, req.params.boardId, user.id);
     if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    if (!canEditRole(role)) {
+      return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot modify this board.' });
+    }
 
     const parsed = patchBoardSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -214,6 +225,9 @@ export function registerBoardRoutes(
 
     const role = getBoardRole(db, req.params.boardId, user.id);
     if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    if (!canEditRole(role)) {
+      return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot modify this board.' });
+    }
 
     const cleared = clearSampleItems(db, req.params.boardId, user.id);
     if (!cleared) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
@@ -238,11 +252,29 @@ export function registerBoardRoutes(
     return { items: getActiveBoardItems(db, req.params.boardId) };
   });
 
+  app.get<{ Params: { boardId: string } }>('/api/boards/:boardId/export-json', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    const data = getBoardWithItems(db, req.params.boardId, user.id);
+    if (!data) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    reply.header('Content-Disposition', `attachment; filename="vision-board-${data.board.id}.json"`);
+    return {
+      exportedAt: new Date().toISOString(),
+      board: {
+        title: data.board.title,
+        backgroundStyle: data.board.backgroundStyle,
+      },
+      items: data.items,
+    };
+  });
+
   app.post<{ Params: { boardId: string } }>('/api/boards/:boardId/items', async (req, reply) => {
     const user = getCurrentUser(db, config, req);
     if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
-    if (!getBoardRole(db, req.params.boardId, user.id)) {
-      return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    const role = getBoardRole(db, req.params.boardId, user.id);
+    if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    if (!canEditRole(role)) {
+      return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot edit this board.' });
     }
     const parsed = createItemInputSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -262,8 +294,10 @@ export function registerBoardRoutes(
     async (req, reply) => {
       const user = getCurrentUser(db, config, req);
       if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
-      if (!getBoardRole(db, req.params.boardId, user.id)) {
-        return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      const role = getBoardRole(db, req.params.boardId, user.id);
+      if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      if (!canEditRole(role)) {
+        return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot edit this board.' });
       }
       const parsed = itemPatchSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -285,8 +319,10 @@ export function registerBoardRoutes(
     async (req, reply) => {
       const user = getCurrentUser(db, config, req);
       if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
-      if (!getBoardRole(db, req.params.boardId, user.id)) {
-        return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      const role = getBoardRole(db, req.params.boardId, user.id);
+      if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      if (!canEditRole(role)) {
+        return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot edit this board.' });
       }
       const result = softDeleteBoardItem(db, req.params.boardId, user.id, req.params.itemId);
       if (!result) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Item not found.' });

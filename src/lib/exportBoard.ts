@@ -1,11 +1,12 @@
 import { toPng } from 'html-to-image';
 import { computeContentBounds, type ViewportState } from '@shared/geometry';
-import type { BoardItem } from '@shared/types';
+import type { BoardBackground, BoardItem } from '@shared/types';
 
 export interface ExportOptions {
   scope: 'full' | 'view';
   scale: 1 | 2;
   background: 'paper' | 'transparent';
+  boardBackground?: BoardBackground;
   boardTitle: string;
   items: BoardItem[];
   worldElement: HTMLElement;
@@ -76,7 +77,32 @@ export async function exportBoardToPng(opts: ExportOptions): Promise<ExportResul
         height: opts.viewportElement.clientHeight || 800,
       };
 
-  const bgColor = opts.background === 'paper' ? '#FBF8F3' : undefined;
+  const bgStyles: Record<BoardBackground, { color: string; image?: string; size?: string }> = {
+    dotted: {
+      color: '#FBF8F3',
+      image: 'radial-gradient(#DCD3C6 1.25px, transparent 1.25px)',
+      size: '24px 24px',
+    },
+    plain: { color: '#FBF8F3' },
+    grid: {
+      color: '#FBF8F3',
+      image:
+        'linear-gradient(to right, rgba(220,211,198,0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(220,211,198,0.45) 1px, transparent 1px)',
+      size: '28px 28px',
+    },
+    kraft: {
+      color: '#EFE6D8',
+      image: 'radial-gradient(rgba(142,130,119,0.22) 1px, transparent 1px)',
+      size: '22px 22px',
+    },
+    blush: {
+      color: '#F8EEEE',
+      image: 'radial-gradient(rgba(201,139,144,0.25) 1.15px, transparent 1.15px)',
+      size: '24px 24px',
+    },
+  };
+  const resolvedBg = bgStyles[opts.boardBackground ?? 'dotted'];
+  const bgColor = opts.background === 'paper' ? resolvedBg.color : undefined;
 
   // Build an off-screen export wrapper so zoom/selection handles/cursors never appear in the PNG
   const stage = document.createElement('div');
@@ -88,9 +114,11 @@ export async function exportBoardToPng(opts: ExportOptions): Promise<ExportResul
   stage.style.overflow = 'hidden';
   stage.style.pointerEvents = 'none';
   if (opts.background === 'paper') {
-    stage.style.backgroundColor = '#FBF8F3';
-    stage.style.backgroundImage = 'radial-gradient(#DCD3C6 1.25px, transparent 1.25px)';
-    stage.style.backgroundSize = '24px 24px';
+    stage.style.backgroundColor = resolvedBg.color;
+    if (resolvedBg.image) {
+      stage.style.backgroundImage = resolvedBg.image;
+      stage.style.backgroundSize = resolvedBg.size ?? '24px 24px';
+    }
   }
 
   const clone = opts.worldElement.cloneNode(true) as HTMLElement;

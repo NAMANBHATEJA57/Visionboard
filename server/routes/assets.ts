@@ -9,7 +9,7 @@ import type { AppDatabase } from '../db/index.js';
 import { assets } from '../db/schema.js';
 import type { ServerConfig } from '../env.js';
 import { extractImageDimensions, validateRasterImageBuffer } from '../security/magicBytes.js';
-import { getBoardRole } from '../services/boardService.js';
+import { canEditRole, getBoardRole } from '../services/boardService.js';
 
 export function savePrivateAsset(
   db: AppDatabase,
@@ -72,8 +72,10 @@ export function registerAssetRoutes(
     async (req, reply) => {
       const user = getCurrentUser(db, config, req);
       if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
-      if (!getBoardRole(db, req.params.boardId, user.id)) {
-        return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      const role = getBoardRole(db, req.params.boardId, user.id);
+      if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      if (!canEditRole(role)) {
+        return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot upload images to this board.' });
       }
 
       const file = await req.file({ limits: { fileSize: config.maxUploadBytes } });

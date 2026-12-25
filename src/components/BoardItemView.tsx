@@ -7,12 +7,15 @@ import { CutoutTitle } from './pieces/CutoutTitle';
 import { DoodlePiece } from './pieces/DoodlePiece';
 import { ImagePiece } from './pieces/ImagePiece';
 import { NotePiece } from './pieces/NotePiece';
+import { StampPiece } from './pieces/StampPiece';
 import { TextPiece } from './pieces/TextPiece';
 
 interface BoardItemViewProps {
   item: BoardItem;
   isSelected: boolean;
   isEditing: boolean;
+  isReadOnly?: boolean;
+  showHandles?: boolean;
   viewport: ViewportState;
   collaboratorActivity?: CollaboratorPresence | null;
   activeTool: 'select' | 'draw';
@@ -29,12 +32,16 @@ export function BoardItemView({
   item,
   isSelected,
   isEditing,
+  isReadOnly = false,
+  showHandles = true,
   viewport,
   collaboratorActivity,
   activeTool,
 }: BoardItemViewProps) {
   const setSelectedId = useBoardStore((s) => s.setSelectedId);
+  const toggleSelectItem = useBoardStore((s) => s.toggleSelectItem);
   const setEditingId = useBoardStore((s) => s.setEditingId);
+  const setSnapGuides = useBoardStore((s) => s.setSnapGuides);
   const updateItemLocal = useBoardStore((s) => s.updateItemLocal);
   const commitItemUpdate = useBoardStore((s) => s.commitItemUpdate);
   const broadcastActivity = useBoardStore((s) => s.broadcastActivity);
@@ -48,25 +55,41 @@ export function BoardItemView({
   const renderRect = ephemeral && !dragActiveRef.current ? ephemeral : item;
 
   const isEditablePiece =
-    item.type === 'note' ||
-    item.type === 'text' ||
-    item.type === 'title_cutout' ||
-    (item.type === 'image' && item.props.frameStyle === 'polaroid');
+    !isReadOnly &&
+    (item.type === 'note' ||
+      item.type === 'text' ||
+      item.type === 'title_cutout' ||
+      item.type === 'stamp' ||
+      (item.type === 'image' && item.props.frameStyle === 'polaroid'));
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (activeTool === 'draw' || isEditing || e.button !== 0) return;
+    if (isReadOnly || activeTool === 'draw' || isEditing || e.button !== 0) return;
     e.stopPropagation();
+
+    if (e.shiftKey) {
+      toggleSelectItem(item.id);
+      return;
+    }
 
     const startClientX = e.clientX;
     const startClientY = e.clientY;
+    const storeNow = useBoardStore.getState();
+    const isGroup = storeNow.selectedIds.includes(item.id) && storeNow.selectedIds.length > 1;
+    const groupOrig = (isGroup ? storeNow.items.filter((i) => storeNow.selectedIds.includes(i.id)) : [item]).map(
+      (i) => ({ id: i.id, x: i.x, y: i.y, width: i.width, height: i.height, rotation: i.rotation }),
+    );
     const orig = { x: item.x, y: item.y, width: item.width, height: item.height, rotation: item.rotation };
     let moved = false;
     let captured = false;
 
     const targetEl = e.currentTarget;
     const pointerId = e.pointerId;
-    const wasAlreadySelected = isSelected;
-    setSelectedId(item.id);
+    const wasAlreadySelected = isSelected && !isGroup;
+    if (!isGroup) setSelectedId(item.id);
+
+    const siblingItems = storeNow.items.filter(
+      (i) => !groupOrig.some((g) => g.id === i.id) && !i.deletedAt,
+    );
 
     const onMove = (ev: PointerEvent) => {
       const dxScreen = ev.clientX - startClientX;
@@ -84,16 +107,67 @@ export function BoardItemView({
         }
         broadcastActivity(item.id, 'dragging');
       }
-      const nextX = orig.x + dxScreen / viewport.zoom;
-      const nextY = orig.y + dyScreen / viewport.zoom;
-      updateItemLocal(item.id, { x: nextX, y: nextY });
-      broadcastEphemeralTransform(item.id, {
-        x: nextX,
-        y: nextY,
-        width: orig.width,
-        height: orig.height,
-        rotation: orig.rotation,
-      });
+
+      let dx = dxScreen / viewport.zoom;
+      let dy = dyScreen / viewport.zoom;
+      let guideX: number | null = null;
+      let guideY: number | null = null;
+
+      // Subtle magnetic snap guides (hold Alt to bypass)
+      if (!isGroup && !ev.altKey) {
+        const snapThreshold = 6 / Math.max(0.4, viewport.zoom);
+        const testX = orig.x + dx;
+        const testY = orig.y + dy;
+        const xCandidates = [
+          { val: testX, offset: 0 },
+          { val: testX + orig.width / 2, offset: orig.width / 2 },
+          { val: testX + orig.width, offset: orig.width },
+        ];
+        const yCandidates = [
+          { val: testY, offset: 0 },
+          { val: testY + orig.height / 2, offset: orig.height / 2 },
+          { val: testY + orig.height, offset: orig.height },
+        ];
+        outerX: for (const sib of siblingItems) {
+          const targets = [sib.x, sib.x + sib.width / 2, sib.x + sib.width];
+          for (const c of xCandidates) {
+            for (const t of targets) {
+              if (Math.abs(c.val - t) < snapThreshold) {
+                dx = t - c.offset - orig.x;
+                guideX = t;
+                break outerX;
+              }
+            }
+          }
+        }
+        outerY: for (const sib of siblingItems) {
+          const targets = [sib.y, sib.y + sib.height / 2, sib.y + sib.height];
+          for (const c of yCandidates) {
+            for (const t of targets) {
+              if (Math.abs(c.val - t) < snapThreshold) {
+                dy = t - c.offset - orig.y;
+                guideY = t;
+                break outerY;
+              }
+            }
+          }
+        }
+      }
+
+      setSnapGuides({ x: guideX, y: guideY });
+
+      for (const g of groupOrig) {
+        const nextX = g.x + dx;
+        const nextY = g.y + dy;
+        updateItemLocal(g.id, { x: nextX, y: nextY });
+        broadcastEphemeralTransform(g.id, {
+          x: nextX,
+          y: nextY,
+          width: g.width,
+          height: g.height,
+          rotation: g.rotation,
+        });
+      }
     };
 
     const onUp = (ev: PointerEvent) => {
@@ -107,24 +181,27 @@ export function BoardItemView({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      setSnapGuides({ x: null, y: null });
 
       if (moved) {
         dragActiveRef.current = false;
         broadcastActivity(null, null);
-        const latest = useBoardStore.getState().items.find((i) => i.id === item.id);
-        if (latest) {
-          commitItemUpdate(
-            item.id,
-            { x: orig.x, y: orig.y },
-            { x: Math.round(latest.x), y: Math.round(latest.y) },
-            true,
-          );
+        const latestItems = useBoardStore.getState().items;
+        for (const g of groupOrig) {
+          const latest = latestItems.find((i) => i.id === g.id);
+          if (latest) {
+            commitItemUpdate(
+              g.id,
+              { x: g.x, y: g.y },
+              { x: Math.round(latest.x), y: Math.round(latest.y) },
+              true,
+            );
+          }
         }
       } else if (isEditablePiece) {
         if (wasAlreadySelected) {
           setEditingId(item.id);
         } else if (ev.pointerType === 'touch') {
-          // Reliable double-tap inline editing on touch screens where dblclick is suppressed
           const now = performance.now();
           if (now - lastTapRef.current < 320) {
             lastTapRef.current = 0;
@@ -273,6 +350,7 @@ export function BoardItemView({
     text: item.type === 'text' ? `Text: ${item.props.text.slice(0, 40)}` : 'Text',
     doodle: item.type === 'doodle' ? `${item.props.kind} doodle` : 'Doodle',
     title_cutout: item.type === 'title_cutout' ? item.props.text : 'Cutout title',
+    stamp: item.type === 'stamp' ? `Stamp: ${item.props.text}` : 'Stamp',
   };
 
   return (
@@ -295,7 +373,7 @@ export function BoardItemView({
         height: `${renderRect.height}px`,
         transform: `translate3d(${renderRect.x}px, ${renderRect.y}px, 0) rotate(${renderRect.rotation}deg)`,
         transformOrigin: 'center center',
-        cursor: activeTool === 'draw' ? 'crosshair' : isEditing ? 'text' : 'grab',
+        cursor: isReadOnly ? 'default' : activeTool === 'draw' ? 'crosshair' : isEditing ? 'text' : 'grab',
         pointerEvents: activeTool === 'draw' ? 'none' : 'auto',
         touchAction: isEditing ? 'auto' : 'none',
       }}
@@ -349,6 +427,22 @@ export function BoardItemView({
         />
       )}
       {item.type === 'doodle' && <DoodlePiece props={item.props} />}
+      {item.type === 'stamp' && (
+        <StampPiece
+          props={item.props}
+          isEditing={isEditing}
+          onStartEdit={() => {
+            if (!isReadOnly) setEditingId(item.id);
+          }}
+          onCommitText={(text) => {
+            if (text !== item.props.text) {
+              commitPropsPatch({ text }, { text: item.props.text });
+            } else {
+              setEditingId(null);
+            }
+          }}
+        />
+      )}
       {item.type === 'title_cutout' && (
         <div className="flex h-full w-full items-center justify-center">
           <CutoutTitle
@@ -388,7 +482,7 @@ export function BoardItemView({
       )}
 
       {/* Understated selection bounding box + resize & rotate handles */}
-      {isSelected && (
+      {isSelected && !isReadOnly && (
         <div
           data-export-ignore="true"
           className="pointer-events-none absolute -inset-[5px] rounded-[4px]"
@@ -397,7 +491,7 @@ export function BoardItemView({
             boxShadow: '0 0 0 1px rgba(255,253,249,0.65)',
           }}
         >
-          {!isEditing &&
+          {showHandles && !isEditing &&
             HANDLES.map((h) => (
               <div
                 key={h.id}
@@ -413,7 +507,7 @@ export function BoardItemView({
             ))}
 
           {/* Rotation stem & handle */}
-          {!isEditing && (
+          {showHandles && !isEditing && (
             <div className="pointer-events-none absolute -bottom-9 left-1/2 flex -translate-x-1/2 flex-col items-center">
               <div
                 className="h-3.5 w-[1.5px]"

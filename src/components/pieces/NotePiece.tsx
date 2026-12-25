@@ -117,7 +117,7 @@ export function NotePiece({
               fontSize: `${props.fontSize}px`,
               lineHeight: props.font === 'hand' ? 1.18 : 1.45,
               textAlign: props.align,
-              color: 'var(--color-ink)',
+              color: props.inkColor ?? 'var(--color-ink)',
               border: '1px solid rgba(140, 98, 104, 0.55)',
             }}
           />
@@ -130,7 +130,7 @@ export function NotePiece({
               fontWeight: props.font === 'hand' ? 500 : 400,
               lineHeight: props.font === 'hand' ? 1.18 : 1.45,
               textAlign: props.align,
-              color: props.text ? 'var(--color-ink)' : 'var(--color-ink-subtle)',
+              color: props.text ? (props.inkColor ?? 'var(--color-ink)') : 'var(--color-ink-subtle)',
             }}
           >
             {props.text || 'Write a thought…'}
@@ -138,8 +138,13 @@ export function NotePiece({
         )}
       </div>
 
-      {/* Washi tape rendered outside clipped layer so it physically bridges the torn edge */}
-      <WashiTape style={props.tape} color={props.tapeColor} seed={props.tearSeed} />
+      {/* Washi tape / pin / clip rendered outside clipped layer so it physically bridges the torn edge */}
+      <WashiTape
+        style={props.tape}
+        color={props.tapeColor}
+        seed={props.tearSeed}
+        fastener={props.fastener ?? 'tape'}
+      />
     </div>
   );
 }

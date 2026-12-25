@@ -12,9 +12,11 @@ import type { CollaborationHub } from '../ws/hub.js';
 const inviteSchema = z.union([
   z.object({
     mode: z.literal('link'),
+    role: z.enum(['editor', 'viewer']).optional(),
   }),
   z.object({
     email: z.string().trim().email('Please enter a valid email address.').max(200),
+    role: z.enum(['editor', 'viewer']).optional(),
   }),
 ]);
 
@@ -78,6 +80,7 @@ export function registerInviteRoutes(
 
       // Shareable link mode: any signed-in user with this secret link can join until revoked/expired
       if ('mode' in parsed.data) {
+        const inviteRole = parsed.data.role === 'viewer' ? 'viewer' : 'editor';
         const rawToken = generateOpaqueToken(24);
         const inviteId = nanoid(12);
         const expiresAt = now + 1000 * 60 * 60 * 24 * 7; // 7 days
@@ -90,7 +93,7 @@ export function registerInviteRoutes(
             tokenHash: hashToken(rawToken),
             shareTokenPlain: null,
             invitedBy: user.id,
-            role: 'editor',
+            role: inviteRole,
             status: 'pending',
             expiresAt,
             createdAt: now,
@@ -103,7 +106,7 @@ export function registerInviteRoutes(
             id: inviteId,
             boardId: req.params.boardId,
             invitedEmail: '*',
-            role: 'editor',
+            role: inviteRole,
             status: 'pending',
             expiresAt,
             createdAt: now,
@@ -237,7 +240,7 @@ export function registerInviteRoutes(
         .values({
           boardId: invite.boardId,
           userId: user.id,
-          role: 'editor',
+          role: invite.role === 'viewer' ? 'viewer' : 'editor',
           invitedBy: invite.invitedBy,
           createdAt: Date.now(),
         })
@@ -268,6 +271,35 @@ export function registerInviteRoutes(
         )
         .run();
       return { ok: true };
+    },
+  );
+
+  app.patch<{ Params: { boardId: string; memberUserId: string } }>(
+    '/api/boards/:boardId/members/:memberUserId',
+    async (req, reply) => {
+      const user = getCurrentUser(db, config, req);
+      if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+      const role = getBoardRole(db, req.params.boardId, user.id);
+      if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      if (role !== 'owner') {
+        return reply.status(403).send({ code: 'FORBIDDEN', message: 'Only the owner can change roles.' });
+      }
+      const parsed = z.object({ role: z.enum(['editor', 'viewer']) }).safeParse(req.body);
+      if (!parsed.success) {
+        return reply.status(400).send({ code: 'VALIDATION_ERROR', message: 'Invalid role.' });
+      }
+      const targetId = req.params.memberUserId;
+      const boardRow = db.select().from(boards).where(eq(boards.id, req.params.boardId)).get();
+      if (boardRow && targetId === boardRow.ownerId) {
+        return reply.status(400).send({ code: 'CANNOT_CHANGE_OWNER', message: 'Owner role cannot change.' });
+      }
+      db.update(boardMembers)
+        .set({ role: parsed.data.role })
+        .where(and(eq(boardMembers.boardId, req.params.boardId), eq(boardMembers.userId, targetId)))
+        .run();
+
+      hub.notifyRoleChanged(req.params.boardId, targetId, parsed.data.role);
+      return { ok: true, members: listBoardMembers(db, req.params.boardId) };
     },
   );
 

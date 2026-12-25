@@ -2,22 +2,30 @@ import { z } from 'zod';
 
 export type NoteColor = 'blush' | 'lavender' | 'butter' | 'sage' | 'cream' | 'mist';
 export type ImageFrameStyle = 'poster' | 'print' | 'polaroid';
+export type ImageFilter = 'none' | 'warm35' | 'matte' | 'bw' | 'fade';
+export type PolaroidTint = 'white' | 'cream' | 'blush';
 export type TapeStyle = 'none' | 'top' | 'corners' | 'sides';
+export type FastenerStyle = 'tape' | 'pin' | 'clip';
 export type DoodleKind = 'heart' | 'star' | 'arrow' | 'sparkle' | 'underline' | 'freeform';
 export type TextFont = 'sans' | 'hand' | 'serif';
 export type TextAlign = 'left' | 'center' | 'right';
-export type ItemType = 'image' | 'note' | 'text' | 'doodle' | 'title_cutout';
-export type BoardRole = 'owner' | 'editor';
+export type BoardBackground = 'dotted' | 'plain' | 'grid' | 'kraft' | 'blush';
+export type BoardTemplateId = 'blank' | 'mood-2027' | 'life-pillars' | 'quarterly-grid';
+export type ItemType = 'image' | 'note' | 'text' | 'doodle' | 'title_cutout' | 'stamp';
+export type BoardRole = 'owner' | 'editor' | 'viewer';
 
 export interface ImageItemProps {
   src: string;
   assetId?: string;
   externalUrl?: string;
   frameStyle: ImageFrameStyle;
+  filter?: ImageFilter;
+  polaroidTint?: PolaroidTint;
   caption: string;
   captionFont: 'hand' | 'sans';
   tape: TapeStyle;
   tapeColor: NoteColor;
+  fastener?: FastenerStyle;
   alt: string;
   naturalWidth: number;
   naturalHeight: number;
@@ -27,10 +35,12 @@ export interface ImageItemProps {
 export interface NoteItemProps {
   text: string;
   color: NoteColor;
+  inkColor?: string;
   tearSeed: number;
   tearStyle: 'clean' | 'soft' | 'rough';
   tape: TapeStyle;
   tapeColor: NoteColor;
+  fastener?: FastenerStyle;
   font: 'hand' | 'sans';
   fontSize: number;
   align: TextAlign;
@@ -61,12 +71,21 @@ export interface TitleCutoutProps {
   seed: number;
 }
 
+export interface StampItemProps {
+  kind: 'date' | 'done';
+  text: string;
+  inkColor: string;
+  shape: 'pill' | 'rect' | 'round';
+  seed: number;
+}
+
 export type BoardItemProps =
   | ImageItemProps
   | NoteItemProps
   | TextItemProps
   | DoodleItemProps
-  | TitleCutoutProps;
+  | TitleCutoutProps
+  | StampItemProps;
 
 export interface BoardItemBase {
   id: string;
@@ -89,7 +108,8 @@ export type BoardItem =
   | (BoardItemBase & { type: 'note'; props: NoteItemProps })
   | (BoardItemBase & { type: 'text'; props: TextItemProps })
   | (BoardItemBase & { type: 'doodle'; props: DoodleItemProps })
-  | (BoardItemBase & { type: 'title_cutout'; props: TitleCutoutProps });
+  | (BoardItemBase & { type: 'title_cutout'; props: TitleCutoutProps })
+  | (BoardItemBase & { type: 'stamp'; props: StampItemProps });
 
 export interface UserSummary {
   id: string;
@@ -99,17 +119,28 @@ export interface UserSummary {
   createdAt: number;
 }
 
+export interface BoardPreviewRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  type: ItemType;
+  fill: string;
+}
+
 export interface BoardSummary {
   id: string;
   ownerId: string;
   title: string;
-  backgroundStyle: 'dotted' | 'plain';
+  backgroundStyle: BoardBackground;
   role: BoardRole;
   memberCount: number;
   itemCount: number;
   lastSeq: number;
   createdAt: number;
   updatedAt: number;
+  previewItems?: BoardPreviewRect[];
 }
 
 export interface BoardMember {
@@ -126,7 +157,7 @@ export interface BoardInvite {
   id: string;
   boardId: string;
   invitedEmail: string;
-  role: 'editor';
+  role: 'editor' | 'viewer';
   status: 'pending' | 'accepted' | 'revoked';
   expiresAt: number;
   createdAt: number;
@@ -138,6 +169,7 @@ export interface CollaboratorPresence {
   userId: string;
   displayName: string;
   avatarColor: string;
+  role?: BoardRole;
   cursor?: { x: number; y: number } | null;
   activeItemId?: string | null;
   activeMode?: 'dragging' | 'editing' | null;
@@ -176,17 +208,25 @@ export type LinkPreviewResult = LinkPreviewSuccess | LinkPreviewFailure;
 
 export const noteColorSchema = z.enum(['blush', 'lavender', 'butter', 'sage', 'cream', 'mist']);
 export const tapeStyleSchema = z.enum(['none', 'top', 'corners', 'sides']);
+export const fastenerStyleSchema = z.enum(['tape', 'pin', 'clip']);
+export const imageFilterSchema = z.enum(['none', 'warm35', 'matte', 'bw', 'fade']);
+export const polaroidTintSchema = z.enum(['white', 'cream', 'blush']);
 export const textAlignSchema = z.enum(['left', 'center', 'right']);
+export const boardBackgroundSchema = z.enum(['dotted', 'plain', 'grid', 'kraft', 'blush']);
+export const boardTemplateSchema = z.enum(['blank', 'mood-2027', 'life-pillars', 'quarterly-grid']);
 
 const imagePropsSchema = z.object({
   src: z.string().min(1).max(2048),
   assetId: z.string().max(128).optional(),
   externalUrl: z.string().max(2048).optional(),
   frameStyle: z.enum(['poster', 'print', 'polaroid']),
+  filter: imageFilterSchema.optional(),
+  polaroidTint: polaroidTintSchema.optional(),
   caption: z.string().max(240),
   captionFont: z.enum(['hand', 'sans']),
   tape: tapeStyleSchema,
   tapeColor: noteColorSchema,
+  fastener: fastenerStyleSchema.optional(),
   alt: z.string().max(300),
   naturalWidth: z.number().finite().positive().max(20000),
   naturalHeight: z.number().finite().positive().max(20000),
@@ -196,10 +236,12 @@ const imagePropsSchema = z.object({
 const notePropsSchema = z.object({
   text: z.string().max(2000),
   color: noteColorSchema,
+  inkColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   tearSeed: z.number().int(),
   tearStyle: z.enum(['clean', 'soft', 'rough']),
   tape: tapeStyleSchema,
   tapeColor: noteColorSchema,
+  fastener: fastenerStyleSchema.optional(),
   font: z.enum(['hand', 'sans']),
   fontSize: z.number().finite().min(12).max(64),
   align: textAlignSchema,
@@ -235,6 +277,14 @@ const titleCutoutPropsSchema = z.object({
   seed: z.number().int(),
 });
 
+const stampPropsSchema = z.object({
+  kind: z.enum(['date', 'done']),
+  text: z.string().max(40),
+  inkColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  shape: z.enum(['pill', 'rect', 'round']),
+  seed: z.number().int(),
+});
+
 export function validateItemProps(type: ItemType, props: unknown): BoardItemProps {
   switch (type) {
     case 'image':
@@ -247,6 +297,8 @@ export function validateItemProps(type: ItemType, props: unknown): BoardItemProp
       return doodlePropsSchema.parse(props);
     case 'title_cutout':
       return titleCutoutPropsSchema.parse(props);
+    case 'stamp':
+      return stampPropsSchema.parse(props);
   }
 }
 
@@ -265,7 +317,7 @@ export type ItemPatch = z.infer<typeof itemPatchSchema>;
 
 export const createItemInputSchema = z.object({
   id: z.string().min(4).max(64).optional(),
-  type: z.enum(['image', 'note', 'text', 'doodle', 'title_cutout']),
+  type: z.enum(['image', 'note', 'text', 'doodle', 'title_cutout', 'stamp']),
   x: z.number().finite().min(-20000).max(20000),
   y: z.number().finite().min(-20000).max(20000),
   width: z.number().finite().min(20).max(4000),
@@ -296,7 +348,7 @@ export type WsClientMessage =
   | { type: 'op_update'; reqId: string; itemId: string; patch: ItemPatch; baseVersion?: number }
   | { type: 'op_delete'; reqId: string; itemId: string }
   | { type: 'op_restore'; reqId: string; itemId: string }
-  | { type: 'board_meta'; reqId: string; title?: string; backgroundStyle?: 'dotted' | 'plain' }
+  | { type: 'board_meta'; reqId: string; title?: string; backgroundStyle?: BoardBackground }
   | { type: 'ping' };
 
 export type WsServerMessage =
@@ -304,11 +356,12 @@ export type WsServerMessage =
       type: 'hello';
       boardId: string;
       selfClientId: string;
+      myRole: BoardRole;
       seq: number;
       presence: CollaboratorPresence[];
       items: BoardItem[];
       title: string;
-      backgroundStyle: 'dotted' | 'plain';
+      backgroundStyle: BoardBackground;
     }
   | { type: 'presence'; presence: CollaboratorPresence[] }
   | {
@@ -340,8 +393,9 @@ export type WsServerMessage =
   | { type: 'item_created'; seq: number; item: BoardItem; originClientId?: string; reqId?: string }
   | { type: 'item_updated'; seq: number; item: BoardItem; originClientId?: string; reqId?: string }
   | { type: 'item_deleted'; seq: number; itemId: string; deletedAt: number; originClientId?: string; reqId?: string }
-  | { type: 'board_meta'; seq: number; title: string; backgroundStyle: 'dotted' | 'plain'; reqId?: string }
+  | { type: 'board_meta'; seq: number; title: string; backgroundStyle: BoardBackground; reqId?: string }
   | { type: 'samples_cleared'; seq: number; deletedIds: string[] }
+  | { type: 'role_changed'; role: BoardRole }
   | { type: 'ack'; reqId: string; seq: number }
   | { type: 'error'; reqId?: string; code: string; message: string }
   | { type: 'revoked'; reason: string }

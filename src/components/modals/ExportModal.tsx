@@ -20,6 +20,7 @@ export function ExportModal({
   const open = useBoardStore((s) => s.exportOpen);
   const setExportOpen = useBoardStore((s) => s.setExportOpen);
   const boardTitle = useBoardStore((s) => s.boardTitle);
+  const backgroundStyle = useBoardStore((s) => s.backgroundStyle);
   const boardId = useBoardStore((s) => s.boardId);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
   const items = useBoardStore((s) => s.items);
@@ -70,6 +71,7 @@ export function ExportModal({
       scope,
       scale,
       background,
+      boardBackground: backgroundStyle,
       boardTitle,
       items,
       worldElement: worldEl,
@@ -166,7 +168,7 @@ export function ExportModal({
           <div className="grid grid-cols-2 gap-2">
             {(
               [
-                { id: 'paper', label: 'Warm dotted paper' },
+                { id: 'paper', label: 'Board paper' },
                 { id: 'transparent', label: 'Transparent' },
               ] as const
             ).map((opt) => (

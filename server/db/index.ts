@@ -6,6 +6,70 @@ import * as schema from './schema.js';
 
 export type AppDatabase = BetterSQLite3Database<typeof schema>;
 
+function getTableSql(sqlite: Database.Database, tableName: string): string {
+  const row = sqlite
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(tableName) as { sql?: string } | undefined;
+  return row?.sql ?? '';
+}
+
+function runMigrations(sqlite: Database.Database): void {
+  // 1. Widen board_members.role CHECK constraint to include 'viewer'
+  const membersSql = getTableSql(sqlite, 'board_members');
+  if (membersSql && !membersSql.includes("'viewer'")) {
+    sqlite.pragma('foreign_keys = OFF');
+    sqlite.transaction(() => {
+      sqlite.exec(`
+        CREATE TABLE board_members_new (
+          board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          role TEXT NOT NULL CHECK(role IN ('owner', 'editor', 'viewer')),
+          invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (board_id, user_id)
+        );
+        INSERT INTO board_members_new SELECT board_id, user_id, role, invited_by, created_at FROM board_members;
+        DROP TABLE board_members;
+        ALTER TABLE board_members_new RENAME TO board_members;
+        CREATE INDEX IF NOT EXISTS idx_board_members_user ON board_members(user_id);
+      `);
+    })();
+    sqlite.pragma('foreign_keys = ON');
+  }
+
+  // 2. Widen board_items.type CHECK constraint to include 'stamp'
+  const itemsSql = getTableSql(sqlite, 'board_items');
+  if (itemsSql && !itemsSql.includes("'stamp'")) {
+    sqlite.pragma('foreign_keys = OFF');
+    sqlite.transaction(() => {
+      sqlite.exec(`
+        CREATE TABLE board_items_new (
+          id TEXT PRIMARY KEY,
+          board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+          type TEXT NOT NULL CHECK(type IN ('image', 'note', 'text', 'doodle', 'title_cutout', 'stamp')),
+          x REAL NOT NULL,
+          y REAL NOT NULL,
+          width REAL NOT NULL,
+          height REAL NOT NULL,
+          rotation REAL NOT NULL DEFAULT 0,
+          z_index TEXT NOT NULL,
+          props_json TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1,
+          is_sample INTEGER NOT NULL DEFAULT 0,
+          updated_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          updated_at INTEGER NOT NULL,
+          deleted_at INTEGER
+        );
+        INSERT INTO board_items_new SELECT id, board_id, type, x, y, width, height, rotation, z_index, props_json, version, is_sample, updated_by, updated_at, deleted_at FROM board_items;
+        DROP TABLE board_items;
+        ALTER TABLE board_items_new RENAME TO board_items;
+        CREATE INDEX IF NOT EXISTS idx_items_board ON board_items(board_id);
+      `);
+    })();
+    sqlite.pragma('foreign_keys = ON');
+  }
+}
+
 export function initDatabase(dbPath: string, uploadsDir: string): {
   sqlite: Database.Database;
   db: AppDatabase;
@@ -52,7 +116,7 @@ export function initDatabase(dbPath: string, uploadsDir: string): {
     CREATE TABLE IF NOT EXISTS board_members (
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      role TEXT NOT NULL CHECK(role IN ('owner', 'editor')),
+      role TEXT NOT NULL CHECK(role IN ('owner', 'editor', 'viewer')),
       invited_by TEXT REFERENCES users(id) ON DELETE SET NULL,
       created_at INTEGER NOT NULL,
       PRIMARY KEY (board_id, user_id)
@@ -77,7 +141,7 @@ export function initDatabase(dbPath: string, uploadsDir: string): {
     CREATE TABLE IF NOT EXISTS board_items (
       id TEXT PRIMARY KEY,
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-      type TEXT NOT NULL CHECK(type IN ('image', 'note', 'text', 'doodle', 'title_cutout')),
+      type TEXT NOT NULL CHECK(type IN ('image', 'note', 'text', 'doodle', 'title_cutout', 'stamp')),
       x REAL NOT NULL,
       y REAL NOT NULL,
       width REAL NOT NULL,
@@ -109,6 +173,8 @@ export function initDatabase(dbPath: string, uploadsDir: string): {
     );
     CREATE INDEX IF NOT EXISTS idx_assets_board ON assets(board_id);
   `);
+
+  runMigrations(sqlite);
 
   const db = drizzle(sqlite, { schema });
   return { sqlite, db };

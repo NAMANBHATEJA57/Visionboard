@@ -2,13 +2,109 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CaretDown,
   Copy,
+  DownloadSimple,
   Eraser,
-  GridFour,
   Plus,
   Trash,
   Users,
 } from '@phosphor-icons/react';
+import type { BoardBackground, BoardSummary } from '@shared/types';
 import { useBoardStore } from '@/store/useBoardStore';
+
+const PAPER_SWATCHES: Array<{
+  id: BoardBackground;
+  label: string;
+  bg: string;
+  image?: string;
+  size?: string;
+}> = [
+  {
+    id: 'dotted',
+    label: 'Dotted paper',
+    bg: '#FBF8F3',
+    image: 'radial-gradient(#C8BDB0 1px, transparent 1px)',
+    size: '6px 6px',
+  },
+  { id: 'plain', label: 'Warm plain', bg: '#FBF8F3' },
+  {
+    id: 'grid',
+    label: 'Graph paper',
+    bg: '#FBF8F3',
+    image:
+      'linear-gradient(to right, rgba(190,178,164,0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(190,178,164,0.45) 1px, transparent 1px)',
+    size: '7px 7px',
+  },
+  { id: 'kraft', label: 'Kraft paper', bg: '#EFE5D5' },
+  {
+    id: 'blush',
+    label: 'Soft blush',
+    bg: '#F9EFEF',
+    image: 'radial-gradient(rgba(158,88,97,0.22) 1px, transparent 1px)',
+    size: '6px 6px',
+  },
+];
+
+function BoardMiniPreview({ board }: { board: BoardSummary }) {
+  const bg =
+    board.backgroundStyle === 'kraft'
+      ? '#EFE5D5'
+      : board.backgroundStyle === 'blush'
+        ? '#F9EFEF'
+        : '#FBF8F3';
+  const rects = board.previewItems ?? [];
+
+  if (rects.length === 0) {
+    return (
+      <div
+        className="flex h-7 w-10 shrink-0 items-center justify-center rounded-md border text-[8px] font-semibold"
+        style={{ backgroundColor: bg, borderColor: 'var(--color-border)', color: 'var(--color-ink-subtle)' }}
+        aria-hidden="true"
+      >
+        +
+      </div>
+    );
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const r of rects) {
+    if (r.x < minX) minX = r.x;
+    if (r.y < minY) minY = r.y;
+    if (r.x + r.width > maxX) maxX = r.x + r.width;
+    if (r.y + r.height > maxY) maxY = r.y + r.height;
+  }
+  const pad = 40;
+  const vbX = minX - pad;
+  const vbY = minY - pad;
+  const vbW = Math.max(200, maxX - minX + pad * 2);
+  const vbH = Math.max(140, maxY - minY + pad * 2);
+
+  return (
+    <svg
+      viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
+      className="h-7 w-10 shrink-0 rounded-md border"
+      style={{ backgroundColor: bg, borderColor: 'var(--color-border)' }}
+      aria-hidden="true"
+    >
+      {rects.map((r, i) => (
+        <rect
+          key={i}
+          x={r.x}
+          y={r.y}
+          width={Math.max(24, r.width)}
+          height={Math.max(18, r.height)}
+          rx={r.type === 'stamp' ? 14 : 6}
+          fill={r.fill}
+          stroke="rgba(46,42,38,0.12)"
+          strokeWidth={Math.max(4, vbW * 0.008)}
+          transform={`rotate(${r.rotation} ${r.x + r.width / 2} ${r.y + r.height / 2})`}
+        />
+      ))}
+    </svg>
+  );
+}
 
 export function BoardSwitcherPill() {
   const boardId = useBoardStore((s) => s.boardId);
@@ -20,16 +116,17 @@ export function BoardSwitcherPill() {
   const items = useBoardStore((s) => s.items);
   const openPopover = useBoardStore((s) => s.openPopover);
   const setOpenPopover = useBoardStore((s) => s.setOpenPopover);
+  const setTemplateModalOpen = useBoardStore((s) => s.setTemplateModalOpen);
   const loadBoard = useBoardStore((s) => s.loadBoard);
-  const createNewBoard = useBoardStore((s) => s.createNewBoard);
   const duplicateCurrentBoard = useBoardStore((s) => s.duplicateCurrentBoard);
   const deleteBoardById = useBoardStore((s) => s.deleteBoardById);
   const renameBoard = useBoardStore((s) => s.renameBoard);
-  const toggleBackgroundStyle = useBoardStore((s) => s.toggleBackgroundStyle);
+  const setBackgroundStyle = useBoardStore((s) => s.setBackgroundStyle);
   const clearSamples = useBoardStore((s) => s.clearSamples);
   const openAuthModal = useBoardStore((s) => s.openAuthModal);
 
   const isOpen = openPopover === 'boards';
+  const isReadOnly = myRole === 'viewer' && !isGuestPreview;
   const [titleDraft, setTitleDraft] = useState(boardTitle);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -61,7 +158,7 @@ export function BoardSwitcherPill() {
 
   const hasSamples = items.some((i) => i.isSample);
   const ownBoards = boards.filter((b) => b.role === 'owner');
-  const sharedBoards = boards.filter((b) => b.role === 'editor');
+  const sharedBoards = boards.filter((b) => b.role !== 'owner');
 
   return (
     <div
@@ -97,7 +194,7 @@ export function BoardSwitcherPill() {
         <div
           role="dialog"
           aria-label="Manage boards"
-          className="popover-enter modal-scroll mt-2 max-h-[75dvh] w-[290px] rounded-2xl p-3 sm:w-[310px]"
+          className="popover-enter modal-scroll mt-2 max-h-[75dvh] w-[300px] rounded-2xl p-3 sm:w-[322px]"
           style={{
             backgroundColor: 'var(--color-paper)',
             border: '1px solid var(--color-border)',
@@ -116,13 +213,17 @@ export function BoardSwitcherPill() {
             <input
               id="board-title-input"
               type="text"
+              readOnly={isReadOnly}
               value={titleDraft}
               maxLength={80}
               onChange={(e) => setTitleDraft(e.target.value)}
               onBlur={() => {
-                if (titleDraft.trim() && titleDraft !== boardTitle) renameBoard(titleDraft);
+                if (!isReadOnly && titleDraft.trim() && titleDraft !== boardTitle) {
+                  renameBoard(titleDraft);
+                }
               }}
               onKeyDown={(e) => {
+                if (isReadOnly) return;
                 if (e.key === 'Enter') {
                   renameBoard(titleDraft);
                   (e.target as HTMLInputElement).blur();
@@ -133,21 +234,53 @@ export function BoardSwitcherPill() {
                 backgroundColor: 'var(--color-canvas)',
                 border: '1px solid var(--color-border-strong)',
                 color: 'var(--color-ink)',
+                opacity: isReadOnly ? 0.8 : 1,
               }}
             />
           </div>
 
+          {/* 5 Paper background swatches */}
+          {!isReadOnly && (
+            <div className="mb-3">
+              <span
+                className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--color-ink-subtle)' }}
+              >
+                Paper surface
+              </span>
+              <div className="grid grid-cols-5 gap-1.5">
+                {PAPER_SWATCHES.map((sw) => {
+                  const active = backgroundStyle === sw.id;
+                  return (
+                    <button
+                      key={sw.id}
+                      type="button"
+                      aria-label={sw.label}
+                      aria-pressed={active}
+                      title={sw.label}
+                      onClick={() => setBackgroundStyle(sw.id)}
+                      className="flex flex-col items-center gap-1 rounded-lg p-1 transition-colors hover:bg-black/5"
+                    >
+                      <span
+                        className="block h-7 w-full rounded-md"
+                        style={{
+                          backgroundColor: sw.bg,
+                          backgroundImage: sw.image,
+                          backgroundSize: sw.size,
+                          border: active
+                            ? '2px solid var(--color-ink)'
+                            : '1px solid var(--color-border-strong)',
+                        }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Quick board actions */}
           <div className="mb-3 grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={toggleBackgroundStyle}
-              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors hover:bg-black/5"
-              style={{ border: '1px solid var(--color-border)', color: 'var(--color-ink)' }}
-            >
-              <GridFour size={16} aria-hidden="true" />
-              {backgroundStyle === 'dotted' ? 'Hide dots' : 'Show dots'}
-            </button>
             <button
               type="button"
               onClick={() => void duplicateCurrentBoard()}
@@ -157,9 +290,30 @@ export function BoardSwitcherPill() {
               <Copy size={16} aria-hidden="true" />
               Duplicate
             </button>
+            {!isGuestPreview && boardId ? (
+              <a
+                href={`/api/boards/${encodeURIComponent(boardId)}/export-json`}
+                download
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold no-underline transition-colors hover:bg-black/5"
+                style={{ border: '1px solid var(--color-border)', color: 'var(--color-ink)' }}
+              >
+                <DownloadSimple size={16} aria-hidden="true" />
+                Backup JSON
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold opacity-45"
+                style={{ border: '1px solid var(--color-border)', color: 'var(--color-ink)' }}
+              >
+                <DownloadSimple size={16} aria-hidden="true" />
+                Backup JSON
+              </button>
+            )}
           </div>
 
-          {hasSamples && (
+          {!isReadOnly && hasSamples && (
             <button
               type="button"
               onClick={() => void clearSamples()}
@@ -198,7 +352,7 @@ export function BoardSwitcherPill() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => void createNewBoard('Untitled board', false)}
+                  onClick={() => setTemplateModalOpen(true)}
                   className="inline-flex min-h-[32px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-colors hover:bg-black/5"
                   style={{ color: 'var(--color-accent-sage)' }}
                 >
@@ -215,20 +369,23 @@ export function BoardSwitcherPill() {
                       <button
                         type="button"
                         onClick={() => void loadBoard(b.id)}
-                        className="flex min-h-[38px] min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2.5 text-left text-sm transition-colors hover:bg-black/5"
+                        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors hover:bg-black/5"
                         style={{
                           backgroundColor: active ? 'var(--color-pastel-cream)' : 'transparent',
                           fontWeight: active ? 600 : 500,
                           color: 'var(--color-ink)',
                         }}
                       >
-                        <span className="min-w-0 truncate">{b.title}</span>
-                        <span
-                          className="shrink-0 text-[11px] tabular-nums"
-                          style={{ color: 'var(--color-ink-subtle)' }}
-                        >
-                          {b.memberCount > 1 ? `${b.memberCount} shared` : 'Private'}
-                        </span>
+                        <BoardMiniPreview board={b} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm">{b.title}</div>
+                          <div
+                            className="text-[10px] tabular-nums"
+                            style={{ color: 'var(--color-ink-subtle)' }}
+                          >
+                            {b.memberCount > 1 ? `${b.memberCount} shared` : 'Private'}
+                          </div>
+                        </div>
                       </button>
                       {confirmDeleteId === b.id ? (
                         <button
@@ -272,17 +429,23 @@ export function BoardSwitcherPill() {
                           <button
                             type="button"
                             onClick={() => void loadBoard(b.id)}
-                            className="flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-sm transition-colors hover:bg-black/5"
+                            className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors hover:bg-black/5"
                             style={{
                               backgroundColor: active ? 'var(--color-pastel-lavender)' : 'transparent',
                               fontWeight: active ? 600 : 500,
                               color: 'var(--color-ink)',
                             }}
                           >
-                            <span className="min-w-0 truncate">{b.title}</span>
-                            <span className="shrink-0 text-[11px]" style={{ color: 'var(--color-ink-muted)' }}>
-                              Editor
-                            </span>
+                            <BoardMiniPreview board={b} />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-sm">{b.title}</div>
+                              <div
+                                className="text-[10px] capitalize"
+                                style={{ color: 'var(--color-ink-muted)' }}
+                              >
+                                {b.role}
+                              </div>
+                            </div>
                           </button>
                         </li>
                       );
@@ -291,9 +454,11 @@ export function BoardSwitcherPill() {
                 </>
               )}
 
-              {myRole === 'editor' && (
+              {myRole !== 'owner' && (
                 <p className="mt-3 mb-0 text-[11px]" style={{ color: 'var(--color-ink-subtle)' }}>
-                  You are collaborating on this shared board.
+                  {myRole === 'viewer'
+                    ? 'You have view-only access to this shared board.'
+                    : 'You are collaborating on this shared board.'}
                 </p>
               )}
             </>

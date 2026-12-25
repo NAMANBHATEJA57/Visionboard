@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { DownloadSimple, SignIn, SignOut, UsersThree } from '@phosphor-icons/react';
+import { DownloadSimple, GearSix, SignIn, SignOut, UsersThree } from '@phosphor-icons/react';
 import { useBoardStore } from '@/store/useBoardStore';
 
 function getInitials(name: string): string {
@@ -15,10 +15,13 @@ export function TopRightCluster() {
   const user = useBoardStore((s) => s.user);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
   const presence = useBoardStore((s) => s.presence);
+  const selfClientId = useBoardStore((s) => s.selfClientId);
   const openPopover = useBoardStore((s) => s.openPopover);
   const setOpenPopover = useBoardStore((s) => s.setOpenPopover);
   const setShareOpen = useBoardStore((s) => s.setShareOpen);
   const setExportOpen = useBoardStore((s) => s.setExportOpen);
+  const setAccountModalOpen = useBoardStore((s) => s.setAccountModalOpen);
+  const jumpToCollaborator = useBoardStore((s) => s.jumpToCollaborator);
   const openAuthModal = useBoardStore((s) => s.openAuthModal);
   const signOut = useBoardStore((s) => s.signOut);
 
@@ -45,33 +48,46 @@ export function TopRightCluster() {
       className="fixed top-3 right-3 flex items-center gap-2 sm:top-4 sm:right-4"
       style={{ zIndex: 'var(--z-popover)' }}
     >
-      {/* Active viewers stack */}
+      {/* Active viewers stack (click collaborator avatar to jump to their spot) */}
       {!isGuestPreview && uniqueViewers.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setShareOpen(true)}
+        <div
           aria-label={`${uniqueViewers.length} ${uniqueViewers.length === 1 ? 'person' : 'people'} viewing this board`}
-          className="floating-panel hidden h-11 items-center -space-x-2 rounded-full px-2.5 sm:flex"
+          className="floating-panel hidden h-11 items-center -space-x-1.5 rounded-full px-2 sm:flex"
         >
-          {uniqueViewers.slice(0, 4).map((v) => (
-            <span
-              key={v.userId}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold text-white ring-2 ring-[#FFFDF9]"
-              style={{ backgroundColor: v.avatarColor }}
-              title={v.displayName}
-            >
-              {getInitials(v.displayName)}
-            </span>
-          ))}
+          {uniqueViewers.slice(0, 4).map((v) => {
+            const isSelf = v.clientId === selfClientId || v.userId === user?.id;
+            return (
+              <button
+                key={v.userId}
+                type="button"
+                onClick={() => {
+                  if (isSelf) {
+                    setShareOpen(true);
+                  } else {
+                    jumpToCollaborator(v.clientId);
+                  }
+                }}
+                aria-label={isSelf ? `${v.displayName} (you) — manage sharing` : `Jump to ${v.displayName}`}
+                title={isSelf ? `${v.displayName} (you)` : `Jump to ${v.displayName}`}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold text-white ring-2 ring-[#FFFDF9] transition-transform hover:z-10 hover:scale-110"
+                style={{ backgroundColor: v.avatarColor }}
+              >
+                {getInitials(v.displayName)}
+              </button>
+            );
+          })}
           {uniqueViewers.length > 4 && (
-            <span
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              aria-label={`View all ${uniqueViewers.length} people`}
               className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ring-2 ring-[#FFFDF9]"
               style={{ backgroundColor: 'var(--color-pastel-cream)', color: 'var(--color-ink)' }}
             >
               +{uniqueViewers.length - 4}
-            </span>
+            </button>
           )}
-        </button>
+        </div>
       )}
 
       {/* Export button */}
@@ -142,9 +158,18 @@ export function TopRightCluster() {
                 <p className="m-0 truncate text-sm font-bold" style={{ color: 'var(--color-ink)' }}>
                   {user?.displayName}
                 </p>
-                <p className="m-0 mb-3 truncate text-xs" style={{ color: 'var(--color-ink-subtle)' }}>
+                <p className="m-0 mb-2 truncate text-xs" style={{ color: 'var(--color-ink-subtle)' }}>
                   {user?.email}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setAccountModalOpen(true)}
+                  className="mb-1 flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors hover:bg-black/5"
+                  style={{ color: 'var(--color-ink)' }}
+                >
+                  <GearSix size={16} aria-hidden="true" />
+                  Account settings
+                </button>
                 <button
                   type="button"
                   onClick={() => void signOut()}

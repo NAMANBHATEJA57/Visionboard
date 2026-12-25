@@ -6,6 +6,7 @@ import {
   zoomAroundPoint,
   type ViewportState,
 } from '@shared/geometry';
+import type { BoardBackground } from '@shared/types';
 import { useBoardStore } from '@/store/useBoardStore';
 import { api } from '@/lib/api';
 import { BoardItemView } from './BoardItemView';
@@ -26,31 +27,95 @@ interface BoardViewportProps {
   onViewportChange: (vp: ViewportState) => void;
 }
 
+interface MarqueeBox {
+  startX: number;
+  startY: number;
+  curX: number;
+  curY: number;
+}
+
+function getBackgroundCss(style: BoardBackground, zoom: number, vp: ViewportState) {
+  const dotSpacing = Math.max(12, 24 * zoom);
+  const gridSpacing = Math.max(16, 32 * zoom);
+  const dotRadius = Math.max(1, 1.35 * Math.min(zoom, 1.2)).toFixed(2);
+  switch (style) {
+    case 'plain':
+      return {
+        backgroundColor: '#FBF8F3',
+        backgroundImage: 'none',
+        backgroundSize: 'auto',
+        backgroundPosition: '0 0',
+      };
+    case 'grid':
+      return {
+        backgroundColor: '#FBF8F3',
+        backgroundImage:
+          'linear-gradient(to right, rgba(220,211,198,0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(220,211,198,0.45) 1px, transparent 1px)',
+        backgroundSize: `${gridSpacing}px ${gridSpacing}px`,
+        backgroundPosition: `${vp.x}px ${vp.y}px`,
+      };
+    case 'kraft':
+      return {
+        backgroundColor: '#EFE5D5',
+        backgroundImage:
+          'radial-gradient(rgba(116,106,98,0.12) 1px, transparent 1px)',
+        backgroundSize: `${Math.max(10, 18 * zoom)}px ${Math.max(10, 18 * zoom)}px`,
+        backgroundPosition: `${vp.x}px ${vp.y}px`,
+      };
+    case 'blush':
+      return {
+        backgroundColor: '#F9EFEF',
+        backgroundImage: `radial-gradient(rgba(158,88,97,0.15) ${dotRadius}px, transparent ${dotRadius}px)`,
+        backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
+        backgroundPosition: `${vp.x}px ${vp.y}px`,
+      };
+    case 'dotted':
+    default:
+      return {
+        backgroundColor: 'var(--color-canvas)',
+        backgroundImage: `radial-gradient(var(--color-dot-grid) ${dotRadius}px, transparent 1.35px)`,
+        backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
+        backgroundPosition: `${vp.x}px ${vp.y}px`,
+      };
+  }
+}
+
 export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
   const items = useBoardStore((s) => s.items);
   const selectedId = useBoardStore((s) => s.selectedId);
+  const selectedIds = useBoardStore((s) => s.selectedIds);
   const editingId = useBoardStore((s) => s.editingId);
+  const snapGuides = useBoardStore((s) => s.snapGuides);
   const backgroundStyle = useBoardStore((s) => s.backgroundStyle);
   const activeTool = useBoardStore((s) => s.activeTool);
   const drawSettings = useBoardStore((s) => s.drawSettings);
   const boardId = useBoardStore((s) => s.boardId);
   const authLoading = useBoardStore((s) => s.authLoading);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
+  const myRole = useBoardStore((s) => s.myRole);
   const presence = useBoardStore((s) => s.presence);
   const selfClientId = useBoardStore((s) => s.selfClientId);
+  const followingClientId = useBoardStore((s) => s.followingClientId);
+  const jumpTarget = useBoardStore((s) => s.jumpTarget);
 
   const setSelectedId = useBoardStore((s) => s.setSelectedId);
+  const setSelectedIds = useBoardStore((s) => s.setSelectedIds);
   const setEditingId = useBoardStore((s) => s.setEditingId);
   const setActiveTool = useBoardStore((s) => s.setActiveTool);
+  const setFollowingClientId = useBoardStore((s) => s.setFollowingClientId);
   const addItem = useBoardStore((s) => s.addItem);
   const deleteItem = useBoardStore((s) => s.deleteItem);
+  const deleteSelected = useBoardStore((s) => s.deleteSelected);
   const duplicateItem = useBoardStore((s) => s.duplicateItem);
+  const duplicateSelected = useBoardStore((s) => s.duplicateSelected);
   const reorderItem = useBoardStore((s) => s.reorderItem);
   const commitItemUpdate = useBoardStore((s) => s.commitItemUpdate);
   const undo = useBoardStore((s) => s.undo);
   const redo = useBoardStore((s) => s.redo);
   const broadcastCursor = useBoardStore((s) => s.broadcastCursor);
   const showToast = useBoardStore((s) => s.showToast);
+
+  const isReadOnly = myRole === 'viewer' && !isGuestPreview;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -62,6 +127,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [drawPoints, setDrawPoints] = useState<Array<[number, number]> | null>(null);
+  const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
   const spaceDownRef = useRef(false);
 
   // Active touch pointers for two-finger pinch zoom
@@ -82,6 +148,42 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     [onViewportChange],
   );
 
+  const centerWorldPoint = useCallback(
+    (wx: number, wy: number) => {
+      const el = containerRef.current;
+      if (!el) return;
+      const z = viewportRef.current.zoom;
+      updateViewport({
+        zoom: z,
+        x: el.clientWidth / 2 - wx * z,
+        y: el.clientHeight / 2 - wy * z,
+      });
+    },
+    [updateViewport],
+  );
+
+  // Jump to collaborator's spot when avatar is clicked
+  useEffect(() => {
+    if (!jumpTarget) return;
+    centerWorldPoint(jumpTarget.x, jumpTarget.y);
+  }, [jumpTarget, centerWorldPoint]);
+
+  // Smoothly follow collaborator cursor updates while following mode is active
+  const followedPerson = followingClientId
+    ? presence.find((p) => p.clientId === followingClientId) ?? null
+    : null;
+  useEffect(() => {
+    if (!followedPerson?.cursor) return;
+    centerWorldPoint(followedPerson.cursor.x, followedPerson.cursor.y);
+  }, [followedPerson?.cursor?.x, followedPerson?.cursor?.y, followedPerson?.clientId, centerWorldPoint]);
+
+  // Stop following if the collaborator disconnects
+  useEffect(() => {
+    if (followingClientId && !presence.some((p) => p.clientId === followingClientId)) {
+      setFollowingClientId(null);
+    }
+  }, [followingClientId, presence, setFollowingClientId]);
+
   const fitBoard = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -95,8 +197,6 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
   }, [updateViewport]);
 
   // Fit automatically only when switching to a board that already has items
-  // (wait for authLoading to finish so initial sample board always auto-fits,
-  // and avoid jumping the camera when creating the first item on a blank board)
   useEffect(() => {
     if (authLoading) return;
     const key = isGuestPreview ? 'guest' : boardId;
@@ -113,11 +213,12 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     (factor: number) => {
       const el = containerRef.current;
       if (!el) return;
+      setFollowingClientId(null);
       updateViewport(
         zoomAroundPoint(viewportRef.current, el.clientWidth / 2, el.clientHeight / 2, viewportRef.current.zoom * factor),
       );
     },
-    [updateViewport],
+    [updateViewport, setFollowingClientId],
   );
 
   useImperativeHandle(ref, () => ({
@@ -133,9 +234,13 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     resetZoom: () => {
       const el = containerRef.current;
       if (!el) return;
+      setFollowingClientId(null);
       updateViewport(zoomAroundPoint(viewportRef.current, el.clientWidth / 2, el.clientHeight / 2, 1));
     },
-    fitBoard,
+    fitBoard: () => {
+      setFollowingClientId(null);
+      fitBoard();
+    },
   }));
 
   // Wheel & trackpad pinch zoom listener (passive: false)
@@ -144,6 +249,9 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (useBoardStore.getState().followingClientId) {
+        setFollowingClientId(null);
+      }
       const rect = el.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
@@ -160,7 +268,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [updateViewport]);
+  }, [updateViewport, setFollowingClientId]);
 
   // Keep focused inline editor above mobile soft keyboard via visualViewport
   useEffect(() => {
@@ -195,16 +303,6 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       if (isTypingTarget(e.target)) return;
 
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-        return;
-      }
-      if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
-        e.preventDefault();
-        redo();
-        return;
-      }
       if (mod && (e.key === '=' || e.key === '+')) {
         e.preventDefault();
         zoomAtCenter(1.2);
@@ -217,6 +315,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       }
       if (mod && e.key === '0') {
         e.preventDefault();
+        setFollowingClientId(null);
         fitBoard();
         return;
       }
@@ -224,8 +323,65 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
         if (activeTool === 'draw') setActiveTool('select');
         setEditingId(null);
         setSelectedId(null);
+        setFollowingClientId(null);
         return;
       }
+
+      if (isReadOnly) return;
+
+      if (mod && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        const allIds = useBoardStore
+          .getState()
+          .items.filter((i) => !i.deletedAt)
+          .map((i) => i.id);
+        setSelectedIds(allIds);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
+      const currentSelectedIds = useBoardStore.getState().selectedIds;
+      if (currentSelectedIds.length > 1) {
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          deleteSelected();
+          return;
+        }
+        if (mod && e.key.toLowerCase() === 'd') {
+          e.preventDefault();
+          duplicateSelected();
+          return;
+        }
+        const step = e.shiftKey ? 10 : 2;
+        const delta =
+          e.key === 'ArrowLeft'
+            ? { dx: -step, dy: 0 }
+            : e.key === 'ArrowRight'
+              ? { dx: step, dy: 0 }
+              : e.key === 'ArrowUp'
+                ? { dx: 0, dy: -step }
+                : e.key === 'ArrowDown'
+                  ? { dx: 0, dy: step }
+                  : null;
+        if (delta) {
+          e.preventDefault();
+          const targets = useBoardStore.getState().items.filter((i) => currentSelectedIds.includes(i.id));
+          for (const t of targets) {
+            commitItemUpdate(t.id, { x: t.x, y: t.y }, { x: t.x + delta.dx, y: t.y + delta.dy }, true);
+          }
+        }
+        return;
+      }
+
       if (!selectedId) return;
 
       if (e.key === 'Enter' && selectedId) {
@@ -235,6 +391,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
           (target.type === 'note' ||
             target.type === 'text' ||
             target.type === 'title_cutout' ||
+            target.type === 'stamp' ||
             (target.type === 'image' && target.props.frameStyle === 'polaroid'))
         ) {
           e.preventDefault();
@@ -292,6 +449,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [
+    isReadOnly,
     activeTool,
     selectedId,
     undo,
@@ -301,14 +459,22 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     setActiveTool,
     setEditingId,
     setSelectedId,
+    setSelectedIds,
+    setFollowingClientId,
     deleteItem,
+    deleteSelected,
     duplicateItem,
+    duplicateSelected,
     reorderItem,
     commitItemUpdate,
   ]);
 
   const handleFileUpload = useCallback(
     async (file: File, dropPoint?: { x: number; y: number }) => {
+      if (isReadOnly) {
+        showToast('This board is view-only.', 'info');
+        return;
+      }
       if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
         showToast('Please upload a JPG, PNG, WebP, or GIF image.', 'error');
         return;
@@ -372,12 +538,13 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
         showToast(err instanceof Error ? err.message : 'Upload failed.', 'error');
       }
     },
-    [addItem, boardId, isGuestPreview, showToast],
+    [addItem, boardId, isGuestPreview, isReadOnly, showToast],
   );
 
   // Paste image directly from clipboard
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      if (isReadOnly) return;
       const files = Array.from(e.clipboardData?.files ?? []);
       const imgFile = files.find((f) => f.type.startsWith('image/'));
       if (!imgFile) return;
@@ -389,9 +556,9 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [handleFileUpload]);
+  }, [handleFileUpload, isReadOnly]);
 
-  // Canvas pointer handling (pan, two-finger pinch, and freeform doodle drawing)
+  // Canvas pointer handling (pan, two-finger pinch, Shift+drag marquee, freeform doodle draw)
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = containerRef.current;
     if (!el) return;
@@ -403,6 +570,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
 
     // Two-finger pinch gesture on touch screens
     if (pointersRef.current.size === 2) {
+      setFollowingClientId(null);
       const pts = Array.from(pointersRef.current.values());
       pinchStateRef.current = {
         dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1,
@@ -414,15 +582,69 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     }
 
     // Freeform doodle drawing mode
-    if (activeTool === 'draw' && e.button === 0) {
+    if (!isReadOnly && activeTool === 'draw' && e.button === 0) {
       el.setPointerCapture(e.pointerId);
       const wp = screenToWorld(sx, sy, viewportRef.current);
       setDrawPoints([[wp.x, wp.y]]);
       return;
     }
 
-    // Single-pointer empty-canvas pan (or Space+drag)
-    if (e.target === e.currentTarget || e.target === worldRef.current || spaceDownRef.current || e.button === 1) {
+    const onEmptyCanvas =
+      e.target === e.currentTarget || e.target === worldRef.current;
+
+    // Shift+drag marquee multi-select on empty canvas
+    if (!isReadOnly && onEmptyCanvas && e.shiftKey && e.button === 0) {
+      el.setPointerCapture(e.pointerId);
+      const startWp = screenToWorld(sx, sy, viewportRef.current);
+      const box: MarqueeBox = { startX: startWp.x, startY: startWp.y, curX: startWp.x, curY: startWp.y };
+      setMarquee(box);
+
+      const onMove = (ev: PointerEvent) => {
+        const curRect = el.getBoundingClientRect();
+        const curWp = screenToWorld(ev.clientX - curRect.left, ev.clientY - curRect.top, viewportRef.current);
+        setMarquee((prev) => (prev ? { ...prev, curX: curWp.x, curY: curWp.y } : null));
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        try {
+          el.releasePointerCapture(ev.pointerId);
+        } catch {
+          // ignore
+        }
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        const curRect = el.getBoundingClientRect();
+        const endWp = screenToWorld(ev.clientX - curRect.left, ev.clientY - curRect.top, viewportRef.current);
+        const minX = Math.min(startWp.x, endWp.x);
+        const maxX = Math.max(startWp.x, endWp.x);
+        const minY = Math.min(startWp.y, endWp.y);
+        const maxY = Math.max(startWp.y, endWp.y);
+        if (maxX - minX > 4 || maxY - minY > 4) {
+          const matched = useBoardStore
+            .getState()
+            .items.filter(
+              (item) =>
+                !item.deletedAt &&
+                item.x + item.width >= minX &&
+                item.x <= maxX &&
+                item.y + item.height >= minY &&
+                item.y <= maxY,
+            )
+            .map((i) => i.id);
+          setSelectedIds(matched);
+        }
+        setMarquee(null);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      return;
+    }
+
+    // Single-pointer empty-canvas pan (or Space+drag / middle click)
+    if (onEmptyCanvas || spaceDownRef.current || e.button === 1) {
       setSelectedId(null);
       setEditingId(null);
       const startX = e.clientX;
@@ -432,10 +654,15 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
 
       const onMove = (ev: PointerEvent) => {
         if (pointersRef.current.size >= 2) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (Math.hypot(dx, dy) > 3 && useBoardStore.getState().followingClientId) {
+          setFollowingClientId(null);
+        }
         updateViewport({
           ...startVp,
-          x: startVp.x + (ev.clientX - startX),
-          y: startVp.y + (ev.clientY - startY),
+          x: startVp.x + dx,
+          y: startVp.y + dy,
         });
       };
 
@@ -488,7 +715,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       return;
     }
 
-    if (activeTool === 'draw' && drawPoints) {
+    if (!isReadOnly && activeTool === 'draw' && drawPoints) {
       setDrawPoints((prev) => {
         if (!prev) return null;
         const last = prev[prev.length - 1];
@@ -505,7 +732,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       pinchStateRef.current = null;
     }
 
-    if (activeTool === 'draw' && drawPoints) {
+    if (!isReadOnly && activeTool === 'draw' && drawPoints) {
       if (drawPoints.length >= 2) {
         let minX = Infinity;
         let minY = Infinity;
@@ -546,7 +773,8 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       .map((p) => [p.activeItemId!, p]),
   );
 
-  const gridSpacing = Math.max(12, 24 * viewport.zoom);
+  const bgCss = getBackgroundCss(backgroundStyle, viewport.zoom, viewport);
+  const showHandles = selectedIds.length <= 1;
 
   return (
     <div
@@ -559,11 +787,13 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       onPointerCancel={onPointerUp}
       onPointerLeave={() => broadcastCursor(null, null)}
       onDragOver={(e) => {
+        if (isReadOnly) return;
         e.preventDefault();
         setIsDragOver(true);
       }}
       onDragLeave={() => setIsDragOver(false)}
       onDrop={(e) => {
+        if (isReadOnly) return;
         e.preventDefault();
         setIsDragOver(false);
         const file = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith('image/'));
@@ -574,14 +804,8 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       }}
       className="relative h-full w-full overflow-hidden select-none"
       style={{
-        backgroundColor: 'var(--color-canvas)',
-        backgroundImage:
-          backgroundStyle === 'dotted'
-            ? `radial-gradient(var(--color-dot-grid) ${Math.max(1, 1.35 * Math.min(viewport.zoom, 1.2)).toFixed(2)}px, transparent 1.35px)`
-            : 'none',
-        backgroundSize: `${gridSpacing}px ${gridSpacing}px`,
-        backgroundPosition: `${viewport.x}px ${viewport.y}px`,
-        cursor: activeTool === 'draw' ? 'crosshair' : 'default',
+        ...bgCss,
+        cursor: !isReadOnly && activeTool === 'draw' ? 'crosshair' : 'default',
         touchAction: 'none',
       }}
     >
@@ -599,13 +823,62 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
           <BoardItemView
             key={item.id}
             item={item}
-            isSelected={selectedId === item.id}
+            isSelected={selectedIds.includes(item.id)}
             isEditing={editingId === item.id}
+            isReadOnly={isReadOnly}
+            showHandles={showHandles}
             viewport={viewport}
-            activeTool={activeTool}
+            activeTool={isReadOnly ? 'select' : activeTool}
             collaboratorActivity={activeCollabByItem.get(item.id) ?? null}
           />
         ))}
+
+        {/* Magnetic alignment snap guides */}
+        {snapGuides.x !== null && (
+          <div
+            data-export-ignore="true"
+            className="pointer-events-none absolute"
+            style={{
+              left: `${snapGuides.x}px`,
+              top: '-4000px',
+              width: '1px',
+              height: '8000px',
+              borderLeft: '1px dashed #9E5861',
+              opacity: 0.72,
+            }}
+          />
+        )}
+        {snapGuides.y !== null && (
+          <div
+            data-export-ignore="true"
+            className="pointer-events-none absolute"
+            style={{
+              top: `${snapGuides.y}px`,
+              left: '-4000px',
+              height: '1px',
+              width: '8000px',
+              borderTop: '1px dashed #9E5861',
+              opacity: 0.72,
+            }}
+          />
+        )}
+
+        {/* Shift+drag marquee box selection */}
+        {marquee && (
+          <div
+            data-export-ignore="true"
+            className="pointer-events-none absolute"
+            style={{
+              left: `${Math.min(marquee.startX, marquee.curX)}px`,
+              top: `${Math.min(marquee.startY, marquee.curY)}px`,
+              width: `${Math.abs(marquee.curX - marquee.startX)}px`,
+              height: `${Math.abs(marquee.curY - marquee.startY)}px`,
+              backgroundColor: 'rgba(140, 98, 104, 0.12)',
+              border: '1.5px dashed var(--color-selection)',
+              borderRadius: '4px',
+            }}
+          />
+        )}
 
         {/* In-progress freeform doodle stroke */}
         {drawPoints && drawPoints.length >= 2 && (
@@ -633,7 +906,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       <RemoteCursors presence={presence} selfClientId={selfClientId} viewport={viewport} />
 
       {/* Drawing mode calm indicator pill */}
-      {activeTool === 'draw' && (
+      {!isReadOnly && activeTool === 'draw' && (
         <div
           data-export-ignore="true"
           className="fixed top-16 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm"
@@ -655,7 +928,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       )}
 
       {/* Drag-and-drop overlay */}
-      {isDragOver && (
+      {isDragOver && !isReadOnly && (
         <div
           data-export-ignore="true"
           className="pointer-events-none fixed inset-4 flex items-center justify-center rounded-3xl"

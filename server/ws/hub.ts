@@ -7,6 +7,7 @@ import type { AppDatabase } from '../db/index.js';
 import { getUserFromToken, isOriginAllowed, parseCookieHeader } from '../auth/session.js';
 import type { ServerConfig } from '../env.js';
 import {
+  canEditRole,
   createBoardItem,
   getBoardRole,
   getBoardWithItems,
@@ -15,8 +16,10 @@ import {
   updateBoardMeta,
 } from '../services/boardService.js';
 import {
+  boardBackgroundSchema,
   createItemInputSchema,
   itemPatchSchema,
+  type BoardRole,
   type CollaboratorPresence,
   type UserSummary,
   type WsServerMessage,
@@ -70,7 +73,7 @@ const wsMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('board_meta'),
     reqId: z.string().min(1).max(64),
     title: z.string().max(80).optional(),
-    backgroundStyle: z.enum(['dotted', 'plain']).optional(),
+    backgroundStyle: boardBackgroundSchema.optional(),
   }),
   z.object({ type: z.literal('ping') }),
 ]);
@@ -147,6 +150,7 @@ export class CollaborationHub {
       userId: user.id,
       displayName: user.displayName,
       avatarColor: user.avatarColor,
+      role: snapshot.board.role,
       cursor: null,
       activeItemId: null,
       activeMode: null,
@@ -165,6 +169,7 @@ export class CollaborationHub {
       type: 'hello',
       boardId,
       selfClientId: clientId,
+      myRole: snapshot.board.role,
       seq: snapshot.board.lastSeq,
       presence: this.getRoomPresence(boardId),
       items: snapshot.items,
@@ -231,6 +236,22 @@ export class CollaborationHub {
 
     const msg = parsed.data;
     client.presence.lastSeen = Date.now();
+    client.presence.role = role;
+
+    // Server-side write guard: viewers may only send ping/cursor presence
+    if (
+      !canEditRole(role) &&
+      msg.type !== 'ping' &&
+      msg.type !== 'cursor'
+    ) {
+      this.send(client.socket, {
+        type: 'error',
+        reqId: 'reqId' in msg ? msg.reqId : undefined,
+        code: 'FORBIDDEN',
+        message: 'You have view-only access to this board.',
+      });
+      return;
+    }
 
     try {
       switch (msg.type) {
@@ -416,6 +437,22 @@ export class CollaborationHub {
     const room = this.rooms.get(boardId);
     if (!room) return [];
     return Array.from(room.values()).map((c) => c.presence);
+  }
+
+  public notifyRoleChanged(boardId: string, userId: string, role: BoardRole): void {
+    const room = this.rooms.get(boardId);
+    if (!room) return;
+    for (const client of room.values()) {
+      if (client.user.id === userId) {
+        client.presence.role = role;
+        if (role === 'viewer') {
+          client.presence.activeItemId = null;
+          client.presence.activeMode = null;
+        }
+        this.send(client.socket, { type: 'role_changed', role });
+      }
+    }
+    this.broadcastPresence(boardId);
   }
 
   public evictUserFromBoard(boardId: string, userId: string, reason: string): void {

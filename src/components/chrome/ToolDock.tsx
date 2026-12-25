@@ -22,6 +22,8 @@ interface ToolDockProps {
  * Always max 5 primary controls, 44x44px hit targets, 8px gaps (gap-2).
  */
 export function ToolDock({ getViewportCenter }: ToolDockProps) {
+  const myRole = useBoardStore((s) => s.myRole);
+  const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
   const activeTool = useBoardStore((s) => s.activeTool);
   const openPopover = useBoardStore((s) => s.openPopover);
   const setActiveTool = useBoardStore((s) => s.setActiveTool);
@@ -48,6 +50,8 @@ export function ToolDock({ getViewportCenter }: ToolDockProps) {
       window.removeEventListener('keydown', onKey);
     };
   }, [openPopover, setOpenPopover]);
+
+  if (myRole === 'viewer' && !isGuestPreview) return null;
 
   const handleAddNote = () => {
     setActiveTool('select');

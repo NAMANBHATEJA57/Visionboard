@@ -1,9 +1,11 @@
 import type {
+  BoardBackground,
   BoardInvite,
   BoardItem,
   BoardMember,
   BoardRole,
   BoardSummary,
+  BoardTemplateId,
   CreateItemInput,
   ItemPatch,
   LinkPreviewResult,
@@ -67,9 +69,32 @@ export const api = {
 
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
+  updateProfile: (payload: { displayName?: string; avatarColor?: string }) =>
+    request<{ user: UserSummary }>('/api/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteAccount: (password: string) =>
+    request<{ ok: boolean }>('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    }),
+
   listBoards: () => request<{ boards: BoardSummary[] }>('/api/boards'),
 
-  createBoard: (payload?: { title?: string; withSample?: boolean; initialItems?: CreateItemInput[] }) =>
+  createBoard: (payload?: {
+    title?: string;
+    withSample?: boolean;
+    templateId?: BoardTemplateId;
+    initialItems?: CreateItemInput[];
+  }) =>
     request<{ board: BoardSummary; items: BoardItem[] }>('/api/boards', {
       method: 'POST',
       body: JSON.stringify(payload ?? {}),
@@ -82,9 +107,9 @@ export const api = {
 
   updateBoard: (
     boardId: string,
-    patch: { title?: string; backgroundStyle?: 'dotted' | 'plain' },
+    patch: { title?: string; backgroundStyle?: BoardBackground },
   ) =>
-    request<{ seq: number; title: string; backgroundStyle: 'dotted' | 'plain' }>(
+    request<{ seq: number; title: string; backgroundStyle: BoardBackground }>(
       `/api/boards/${encodeURIComponent(boardId)}`,
       { method: 'PATCH', body: JSON.stringify(patch) },
     ),
@@ -129,12 +154,21 @@ export const api = {
       `/api/boards/${encodeURIComponent(boardId)}/members`,
     ),
 
-  createInviteLink: (boardId: string) =>
+  createInviteLink: (boardId: string, role: 'editor' | 'viewer' = 'editor') =>
     request<{ status: 'link'; invite: BoardInvite; invitePath: string }>(
       `/api/boards/${encodeURIComponent(boardId)}/invites`,
       {
         method: 'POST',
-        body: JSON.stringify({ mode: 'link' }),
+        body: JSON.stringify({ mode: 'link', role }),
+      },
+    ),
+
+  updateMemberRole: (boardId: string, memberUserId: string, role: 'editor' | 'viewer') =>
+    request<{ ok: boolean; members: BoardMember[] }>(
+      `/api/boards/${encodeURIComponent(boardId)}/members/${encodeURIComponent(memberUserId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
       },
     ),
 

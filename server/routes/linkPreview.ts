@@ -5,7 +5,7 @@ import type { AppDatabase } from '../db/index.js';
 import type { ServerConfig } from '../env.js';
 import { extractImageDimensions, validateRasterImageBuffer } from '../security/magicBytes.js';
 import { assertSafeRemoteUrl, UnsafeUrlError } from '../security/ssrf.js';
-import { getBoardRole } from '../services/boardService.js';
+import { canEditRole, getBoardRole } from '../services/boardService.js';
 import { savePrivateAsset } from './assets.js';
 import type { LinkPreviewFailure } from '../../shared/types.js';
 
@@ -213,8 +213,10 @@ export function registerLinkPreviewRoutes(
     async (req, reply) => {
       const user = getCurrentUser(db, config, req);
       if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
-      if (!getBoardRole(db, req.params.boardId, user.id)) {
-        return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      const role = getBoardRole(db, req.params.boardId, user.id);
+      if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      if (!canEditRole(role)) {
+        return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot add images to this board.' });
       }
 
       const parsed = z.object({ url: z.string().min(1).max(2048) }).safeParse(req.body);

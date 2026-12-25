@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ImageItemProps } from '@shared/types';
+import type { ImageFilter, ImageItemProps, PolaroidTint } from '@shared/types';
 import { WashiTape } from './WashiTape';
+
+const FILTER_CSS: Record<ImageFilter, string> = {
+  none: 'none',
+  warm35: 'sepia(0.16) saturate(1.08) contrast(1.04) brightness(1.02)',
+  matte: 'contrast(0.91) saturate(0.86) brightness(1.05)',
+  bw: 'grayscale(1) contrast(1.08) brightness(1.03)',
+  fade: 'contrast(0.85) brightness(1.08) saturate(0.76)',
+};
+
+const POLAROID_BG: Record<PolaroidTint, string> = {
+  white: 'var(--color-polaroid-frame)',
+  cream: '#F6EFE2',
+  blush: '#F6E7E8',
+};
 
 interface ImagePieceProps {
   props: ImageItemProps;
@@ -41,6 +55,7 @@ export function ImagePiece({
 
   const seed = props.src.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 17);
   const shadowClass = isDragging ? 'piece-shadow-drag' : 'piece-shadow-rest';
+  const cssFilter = FILTER_CSS[props.filter ?? 'none'];
 
   const imgEl = broken ? (
     <div
@@ -57,6 +72,7 @@ export function ImagePiece({
       draggable={false}
       onError={() => setBroken(true)}
       className="block h-full w-full select-none object-cover"
+      style={{ filter: cssFilter === 'none' ? undefined : cssFilter }}
       loading="eager"
       decoding="async"
     />
@@ -67,13 +83,18 @@ export function ImagePiece({
       <div
         className={`paper-grain relative flex h-full w-full flex-col ${shadowClass}`}
         style={{
-          backgroundColor: 'var(--color-polaroid-frame)',
+          backgroundColor: POLAROID_BG[props.polaroidTint ?? 'white'],
           padding: '10px 10px 44px 10px',
           borderRadius: '3px',
           border: '1px solid rgba(46,42,38,0.06)',
         }}
       >
-        <WashiTape style={props.tape} color={props.tapeColor} seed={seed} />
+        <WashiTape
+          style={props.tape}
+          color={props.tapeColor}
+          seed={seed}
+          fastener={props.fastener ?? 'tape'}
+        />
         <div
           className="relative flex-1 overflow-hidden"
           style={{
@@ -126,7 +147,7 @@ export function ImagePiece({
               style={{
                 fontFamily: props.captionFont === 'hand' ? 'var(--font-hand)' : 'var(--font-ui)',
                 fontSize: props.captionFont === 'hand' ? '22px' : '13px',
-                fontWeight: props.captionFont === 'hand' ? 500 : 500,
+                fontWeight: 500,
                 color: props.caption ? 'var(--color-polaroid-ink)' : 'var(--color-ink-subtle)',
               }}
             >
@@ -149,13 +170,17 @@ export function ImagePiece({
           border: '1px solid rgba(46,42,38,0.08)',
         }}
       >
-        <WashiTape style={props.tape} color={props.tapeColor} seed={seed} />
+        <WashiTape
+          style={props.tape}
+          color={props.tapeColor}
+          seed={seed}
+          fastener={props.fastener ?? 'tape'}
+        />
         <div className="relative h-full w-full overflow-hidden">{imgEl}</div>
       </div>
     );
   }
 
-  // Poster: clean full-bleed art print with grounded paper shadow
   return (
     <div
       className={`relative h-full w-full ${shadowClass}`}
@@ -164,7 +189,12 @@ export function ImagePiece({
         borderRadius: '2px',
       }}
     >
-      <WashiTape style={props.tape} color={props.tapeColor} seed={seed} />
+      <WashiTape
+        style={props.tape}
+        color={props.tapeColor}
+        seed={seed}
+        fastener={props.fastener ?? 'tape'}
+      />
       <div className="relative h-full w-full overflow-hidden rounded-[2px]">{imgEl}</div>
     </div>
   );

@@ -19,10 +19,12 @@ export function ShareModal() {
 
   const [members, setMembers] = useState<BoardMember[]>([]);
   const [pendingInvites, setPendingInvites] = useState<BoardInvite[]>([]);
+  const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
   const [creating, setCreating] = useState(false);
   const [errors, setErrors] = useState<FormErrorItem[]>([]);
   const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
   const [lastInviteId, setLastInviteId] = useState<string | null>(null);
+  const [lastInviteRole, setLastInviteRole] = useState<'editor' | 'viewer'>('editor');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -51,11 +53,12 @@ export function ShareModal() {
     setCreating(true);
     setCopied(false);
     try {
-      const res = await api.createInviteLink(boardId);
+      const res = await api.createInviteLink(boardId, inviteRole);
       setPendingInvites((prev) => [res.invite, ...prev]);
       const fullUrl = `${window.location.origin}${res.invitePath}`;
       setLastInviteUrl(fullUrl);
       setLastInviteId(res.invite.id);
+      setLastInviteRole(inviteRole);
       try {
         await navigator.clipboard.writeText(fullUrl);
         setCopied(true);
@@ -80,6 +83,21 @@ export function ShareModal() {
     await navigator.clipboard.writeText(lastInviteUrl).catch(() => {});
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleRoleChange = async (member: BoardMember, nextRole: 'editor' | 'viewer') => {
+    if (!boardId || member.role === nextRole) return;
+    try {
+      const res = await api.updateMemberRole(boardId, member.userId, nextRole);
+      setMembers(res.members);
+      setMembersStore(res.members);
+      showToast(
+        `${member.displayName} is now ${nextRole === 'viewer' ? 'view-only' : 'an editor'}`,
+        'success',
+      );
+    } catch (err) {
+      setErrors([{ message: err instanceof Error ? err.message : 'Could not update role.' }]);
+    }
   };
 
   const handleRemoveMember = async (member: BoardMember) => {
@@ -123,12 +141,36 @@ export function ShareModal() {
 
       {myRole === 'owner' ? (
         <div className="mb-5">
-          <span
-            className="mb-2 block text-xs font-semibold uppercase tracking-wider"
-            style={{ color: 'var(--color-ink-subtle)' }}
-          >
-            Invite with a link
-          </span>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span
+              className="text-xs font-semibold uppercase tracking-wider"
+              style={{ color: 'var(--color-ink-subtle)' }}
+            >
+              Invite with a link
+            </span>
+            <div
+              role="group"
+              aria-label="Invite access level"
+              className="flex rounded-full p-0.5"
+              style={{ backgroundColor: 'var(--color-canvas)', border: '1px solid var(--color-border)' }}
+            >
+              {(['editor', 'viewer'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={inviteRole === r}
+                  onClick={() => setInviteRole(r)}
+                  className="rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                  style={{
+                    backgroundColor: inviteRole === r ? 'var(--color-ink)' : 'transparent',
+                    color: inviteRole === r ? 'var(--color-on-ink)' : 'var(--color-ink-muted)',
+                  }}
+                >
+                  {r === 'editor' ? 'Can edit' : 'Can view'}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {lastInviteUrl ? (
             <div
@@ -159,7 +201,9 @@ export function ShareModal() {
                 </button>
               </div>
               <div className="mt-2 flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--color-ink-muted)' }}>
-                <span>Signed-in friends with this link can edit · Expires in 7 days</span>
+                <span>
+                  {lastInviteRole === 'viewer' ? 'View-only link' : 'Editor link'} · Expires in 7 days
+                </span>
                 <button
                   type="button"
                   disabled={creating}
@@ -180,7 +224,11 @@ export function ShareModal() {
               style={{ backgroundColor: 'var(--color-ink)', color: 'var(--color-on-ink)' }}
             >
               <LinkIcon size={17} weight="bold" aria-hidden="true" />
-              {creating ? 'Creating invite link…' : 'Create & copy invite link'}
+              {creating
+                ? 'Creating invite link…'
+                : inviteRole === 'viewer'
+                  ? 'Create view-only link'
+                  : 'Create editor invite link'}
             </button>
           )}
         </div>
@@ -242,16 +290,42 @@ export function ShareModal() {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  <span
-                    className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize"
-                    style={{
-                      backgroundColor:
-                        m.role === 'owner' ? 'var(--color-pastel-butter)' : 'var(--color-pastel-lavender)',
-                      color: 'var(--color-ink)',
-                    }}
-                  >
-                    {m.role}
-                  </span>
+                  {myRole === 'owner' && m.role !== 'owner' ? (
+                    <select
+                      aria-label={`Access level for ${m.displayName}`}
+                      value={m.role}
+                      onChange={(e) =>
+                        void handleRoleChange(m, e.target.value as 'editor' | 'viewer')
+                      }
+                      className="rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none"
+                      style={{
+                        backgroundColor:
+                          m.role === 'viewer'
+                            ? 'var(--color-pastel-mist)'
+                            : 'var(--color-pastel-lavender)',
+                        color: 'var(--color-ink)',
+                        border: '1px solid var(--color-border)',
+                      }}
+                    >
+                      <option value="editor">Editor</option>
+                      <option value="viewer">Viewer</option>
+                    </select>
+                  ) : (
+                    <span
+                      className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize"
+                      style={{
+                        backgroundColor:
+                          m.role === 'owner'
+                            ? 'var(--color-pastel-butter)'
+                            : m.role === 'viewer'
+                              ? 'var(--color-pastel-mist)'
+                              : 'var(--color-pastel-lavender)',
+                        color: 'var(--color-ink)',
+                      }}
+                    >
+                      {m.role}
+                    </span>
+                  )}
                   {myRole === 'owner' && m.role !== 'owner' && (
                     <button
                       type="button"
@@ -289,11 +363,25 @@ export function ShareModal() {
                   color: 'var(--color-ink)',
                 }}
               >
-                <span className="truncate font-medium">
-                  {inv.invitedEmail === '*'
-                    ? `Shareable link · expires ${formatExpiry(inv.expiresAt)}`
-                    : inv.invitedEmail}
-                </span>
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize"
+                    style={{
+                      backgroundColor:
+                        inv.role === 'viewer'
+                          ? 'var(--color-pastel-mist)'
+                          : 'var(--color-pastel-lavender)',
+                      color: 'var(--color-ink)',
+                    }}
+                  >
+                    {inv.role}
+                  </span>
+                  <span className="truncate font-medium">
+                    {inv.invitedEmail === '*'
+                      ? `Shareable link · expires ${formatExpiry(inv.expiresAt)}`
+                      : inv.invitedEmail}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => void handleRevokeInvite(inv)}

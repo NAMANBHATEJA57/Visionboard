@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle, Info, WarningCircle } from '@phosphor-icons/react';
+import { CheckCircle, Eye, Info, WarningCircle } from '@phosphor-icons/react';
 import type { ViewportState } from '@shared/geometry';
 import { BoardViewport, type BoardViewportHandle } from './components/BoardViewport';
 import { BoardSwitcherPill } from './components/chrome/BoardSwitcherPill';
@@ -7,10 +7,12 @@ import { BottomStatusBar } from './components/chrome/BottomStatusBar';
 import { ContextualToolbar } from './components/chrome/ContextualToolbar';
 import { ToolDock } from './components/chrome/ToolDock';
 import { TopRightCluster } from './components/chrome/TopRightCluster';
+import { AccountModal } from './components/modals/AccountModal';
 import { AuthModal } from './components/modals/AuthModal';
 import { ExportModal } from './components/modals/ExportModal';
 import { RevokedNoticeModal } from './components/modals/RevokedNoticeModal';
 import { ShareModal } from './components/modals/ShareModal';
+import { TemplateModal } from './components/modals/TemplateModal';
 import { useBoardStore } from './store/useBoardStore';
 
 export function App() {
@@ -18,7 +20,15 @@ export function App() {
   const toast = useBoardStore((s) => s.toast);
   const clearToast = useBoardStore((s) => s.clearToast);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
-  const selectedId = useBoardStore((s) => s.selectedId);
+  const myRole = useBoardStore((s) => s.myRole);
+  const selectedIds = useBoardStore((s) => s.selectedIds);
+  const followingClientId = useBoardStore((s) => s.followingClientId);
+  const presence = useBoardStore((s) => s.presence);
+  const setFollowingClientId = useBoardStore((s) => s.setFollowingClientId);
+  const followed = followingClientId
+    ? presence.find((p) => p.clientId === followingClientId) ?? null
+    : null;
+  const isReadOnly = myRole === 'viewer' && !isGuestPreview;
 
   const viewportRef = useRef<BoardViewportHandle>(null);
   const [viewport, setViewport] = useState<ViewportState>({ x: 0, y: 0, zoom: 1 });
@@ -50,7 +60,7 @@ export function App() {
       <ContextualToolbar />
 
       {/* Subtle guest hint pill at bottom-center on desktop (hidden while a piece toolbar is open) */}
-      {isGuestPreview && !selectedId && (
+      {isGuestPreview && selectedIds.length === 0 && (
         <div
           className="pointer-events-none fixed bottom-4 left-1/2 hidden -translate-x-1/2 md:block"
           style={{ zIndex: 'var(--z-chrome)' }}
@@ -64,8 +74,55 @@ export function App() {
         </div>
       )}
 
+      {/* Calm view-only indicator for viewers */}
+      {isReadOnly && (
+        <div
+          className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2"
+          style={{ zIndex: 'var(--z-chrome)' }}
+        >
+          <span
+            className="floating-panel inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap"
+            style={{ color: 'var(--color-ink-muted)' }}
+          >
+            <Eye size={14} weight="bold" aria-hidden="true" />
+            View only
+          </span>
+        </div>
+      )}
+
+      {/* Live following indicator */}
+      {followed && (
+        <div
+          data-export-ignore="true"
+          className="fixed top-16 left-1/2 -translate-x-1/2 sm:top-4"
+          style={{ zIndex: 'var(--z-chrome)' }}
+        >
+          <div
+            className="floating-panel flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <span
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ backgroundColor: followed.avatarColor }}
+              aria-hidden="true"
+            />
+            <span>Following {followed.displayName}</span>
+            <button
+              type="button"
+              onClick={() => setFollowingClientId(null)}
+              className="rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors hover:bg-black/5"
+              style={{ color: 'var(--color-accent-blush)' }}
+            >
+              Stop
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Dialogs */}
       <AuthModal />
+      <TemplateModal />
+      <AccountModal />
       <ShareModal />
       <ExportModal
         getWorldElement={() => viewportRef.current?.getWorldElement() ?? null}

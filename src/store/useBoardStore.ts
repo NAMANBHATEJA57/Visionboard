@@ -5,10 +5,12 @@ import { UndoStack } from '@/lib/undoStack';
 import { BoardWsClient, type WsConnectionState } from '@/lib/wsClient';
 import { buildSampleItems, SAMPLE_BOARD_TITLE } from '@shared/sampleBoard';
 import type {
+  BoardBackground,
   BoardItem,
   BoardMember,
   BoardRole,
   BoardSummary,
+  BoardTemplateId,
   CollaboratorPresence,
   CreateItemInput,
   DoodleKind,
@@ -41,6 +43,11 @@ interface ToastMessage {
   tone: 'info' | 'error' | 'success';
 }
 
+export interface SnapGuides {
+  x: number | null;
+  y: number | null;
+}
+
 interface BoardStoreState {
   // Auth & workspace
   authLoading: boolean;
@@ -48,7 +55,7 @@ interface BoardStoreState {
   boards: BoardSummary[];
   boardId: string | null;
   boardTitle: string;
-  backgroundStyle: 'dotted' | 'plain';
+  backgroundStyle: BoardBackground;
   myRole: BoardRole;
   isGuestPreview: boolean;
   guestDirty: boolean;
@@ -57,7 +64,9 @@ interface BoardStoreState {
   // Items & selection
   items: BoardItem[];
   selectedId: string | null;
+  selectedIds: string[];
   editingId: string | null;
+  snapGuides: SnapGuides;
 
   // Tooling & modals
   activeTool: ActiveTool;
@@ -65,6 +74,8 @@ interface BoardStoreState {
   openPopover: 'none' | 'photo' | 'doodle' | 'boards' | 'account';
   shareOpen: boolean;
   exportOpen: boolean;
+  templateModalOpen: boolean;
+  accountModalOpen: boolean;
   authModalOpen: boolean;
   authModalMode: 'login' | 'register';
   pendingInviteToken: string | null;
@@ -79,6 +90,8 @@ interface BoardStoreState {
   // Live collab
   selfClientId: string | null;
   presence: CollaboratorPresence[];
+  followingClientId: string | null;
+  jumpTarget: { x: number; y: number; seq: number } | null;
   ephemeralTransforms: Record<string, EphemeralTransform>;
 
   // Notifications
@@ -87,16 +100,18 @@ interface BoardStoreState {
   // Internal helpers
   bootstrap: () => Promise<void>;
   loadBoard: (boardId: string) => Promise<void>;
-  createNewBoard: (title?: string, withSample?: boolean) => Promise<void>;
+  createNewBoard: (title?: string, withSample?: boolean, templateId?: BoardTemplateId) => Promise<void>;
   duplicateCurrentBoard: () => Promise<void>;
   deleteBoardById: (boardId: string) => Promise<void>;
   renameBoard: (title: string) => void;
+  setBackgroundStyle: (style: BoardBackground) => void;
   toggleBackgroundStyle: () => void;
   clearSamples: () => Promise<void>;
 
   // Auth actions
   openAuthModal: (mode?: 'login' | 'register') => void;
   closeAuthModal: () => void;
+  updateUserLocal: (user: UserSummary) => void;
   handleAuthSuccess: (user: UserSummary, boards: BoardSummary[], preferredBoardId?: string) => Promise<void>;
   signOut: () => Promise<void>;
   dismissRevokedNotice: () => Promise<void>;
@@ -104,13 +119,20 @@ interface BoardStoreState {
 
   // UI state setters
   setSelectedId: (id: string | null) => void;
+  setSelectedIds: (ids: string[]) => void;
+  toggleSelectItem: (id: string) => void;
   setEditingId: (id: string | null) => void;
+  setSnapGuides: (guides: SnapGuides) => void;
   setActiveTool: (tool: ActiveTool) => void;
   setDrawSettings: (patch: Partial<DrawSettings>) => void;
   setOpenPopover: (popover: BoardStoreState['openPopover']) => void;
   setShareOpen: (open: boolean) => void;
   setExportOpen: (open: boolean) => void;
+  setTemplateModalOpen: (open: boolean) => void;
+  setAccountModalOpen: (open: boolean) => void;
   setMembers: (members: BoardMember[]) => void;
+  setFollowingClientId: (clientId: string | null) => void;
+  jumpToCollaborator: (clientId: string) => void;
   showToast: (text: string, tone?: ToastMessage['tone']) => void;
   clearToast: () => void;
 
@@ -128,7 +150,10 @@ interface BoardStoreState {
     recordUndo?: boolean,
   ) => void;
   deleteItem: (itemId: string) => void;
+  deleteSelected: () => void;
   duplicateItem: (itemId: string) => void;
+  duplicateSelected: () => void;
+  alignSelected: (axis: 'left' | 'centerX' | 'top' | 'centerY') => void;
   reorderItem: (itemId: string, direction: 'forward' | 'backward' | 'front' | 'back') => void;
   undo: () => void;
   redo: () => void;
@@ -139,6 +164,10 @@ interface BoardStoreState {
   broadcastActivity: (itemId: string | null, mode: 'dragging' | 'editing' | null) => void;
   broadcastEphemeralTransform: (itemId: string, t: EphemeralTransform) => void;
   addDoodlePreset: (kind: DoodleKind, center: { x: number; y: number }, color?: string) => BoardItem;
+  addStampPreset: (
+    spec: { kind: 'date' | 'done'; text: string; inkColor: string; shape: 'pill' | 'rect' | 'round' },
+    center: { x: number; y: number },
+  ) => BoardItem;
   getClaimableItems: () => CreateItemInput[];
   getNextNoteColor: () => NoteColor;
 }
@@ -197,12 +226,29 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       case 'hello': {
         set({
           selfClientId: msg.selfClientId,
+          myRole: msg.myRole,
           presence: msg.presence,
           items: sortByZIndex(msg.items.filter((i) => !i.deletedAt)),
           boardTitle: msg.title,
           backgroundStyle: msg.backgroundStyle,
           saveStatus: 'saved',
         });
+        return;
+      }
+      case 'role_changed': {
+        set({
+          myRole: msg.role,
+          selectedId: msg.role === 'viewer' ? null : get().selectedId,
+          selectedIds: msg.role === 'viewer' ? [] : get().selectedIds,
+          editingId: msg.role === 'viewer' ? null : get().editingId,
+          activeTool: msg.role === 'viewer' ? 'select' : get().activeTool,
+        });
+        get().showToast(
+          msg.role === 'viewer'
+            ? 'Your access changed to view-only.'
+            : 'You can now edit this board!',
+          'info',
+        );
         return;
       }
       case 'presence': {
@@ -267,9 +313,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
           const nextEphemeral = { ...state.ephemeralTransforms };
           delete nextEphemeral[msg.item.id];
           if (msg.item.deletedAt) {
+            const nextIds = state.selectedIds.filter((id) => id !== msg.item.id);
             return {
               items: state.items.filter((i) => i.id !== msg.item.id),
-              selectedId: state.selectedId === msg.item.id ? null : state.selectedId,
+              selectedId: state.selectedId === msg.item.id ? (nextIds.length === 1 ? nextIds[0] : null) : state.selectedId,
+              selectedIds: nextIds,
               ephemeralTransforms: nextEphemeral,
             };
           }
@@ -289,9 +337,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         set((state) => {
           const nextEphemeral = { ...state.ephemeralTransforms };
           delete nextEphemeral[msg.itemId];
+          const nextIds = state.selectedIds.filter((id) => id !== msg.itemId);
           return {
             items: state.items.filter((i) => i.id !== msg.itemId),
-            selectedId: state.selectedId === msg.itemId ? null : state.selectedId,
+            selectedId: state.selectedId === msg.itemId ? (nextIds.length === 1 ? nextIds[0] : null) : state.selectedId,
+            selectedIds: nextIds,
             editingId: state.editingId === msg.itemId ? null : state.editingId,
             ephemeralTransforms: nextEphemeral,
           };
@@ -441,13 +491,17 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
 
     items: [],
     selectedId: null,
+    selectedIds: [],
     editingId: null,
+    snapGuides: { x: null, y: null },
 
     activeTool: 'select',
     drawSettings: { strokeColor: '#6A5488', strokeWidth: 3 },
     openPopover: 'none',
     shareOpen: false,
     exportOpen: false,
+    templateModalOpen: false,
+    accountModalOpen: false,
     authModalOpen: false,
     authModalMode: 'login',
     pendingInviteToken: null,
@@ -460,6 +514,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
 
     selfClientId: null,
     presence: [],
+    followingClientId: null,
+    jumpTarget: null,
     ephemeralTransforms: {},
     toast: null,
 
@@ -538,7 +594,10 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       undoStack.clear();
       set({
         selectedId: null,
+        selectedIds: [],
         editingId: null,
+        followingClientId: null,
+        snapGuides: { x: null, y: null },
         canUndo: false,
         canRedo: false,
         ephemeralTransforms: {},
@@ -571,14 +630,18 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       }
     },
 
-    createNewBoard: async (title = 'Untitled board', withSample = false) => {
+    createNewBoard: async (title = 'Untitled board', withSample = false, templateId) => {
       if (get().isGuestPreview) {
         get().openAuthModal('register');
         return;
       }
       try {
-        const res = await api.createBoard({ title, withSample });
-        set((state) => ({ boards: [res.board, ...state.boards], openPopover: 'none' }));
+        const res = await api.createBoard({ title, withSample, templateId });
+        set((state) => ({
+          boards: [res.board, ...state.boards],
+          openPopover: 'none',
+          templateModalOpen: false,
+        }));
         await get().loadBoard(res.board.id);
         get().showToast(`Created "${res.board.title}"`, 'success');
       } catch (err) {
@@ -622,6 +685,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     renameBoard: (rawTitle: string) => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
       const title = rawTitle.trim().slice(0, 80) || 'Untitled board';
       set((state) => ({
         boardTitle: title,
@@ -634,14 +698,19 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       }
     },
 
-    toggleBackgroundStyle: () => {
-      const next: 'dotted' | 'plain' = get().backgroundStyle === 'dotted' ? 'plain' : 'dotted';
+    setBackgroundStyle: (next: BoardBackground) => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
       set({ backgroundStyle: next });
       if (get().isGuestPreview || !get().boardId) return;
       const reqId = nanoid(8);
       if (!wsClient?.send({ type: 'board_meta', reqId, backgroundStyle: next })) {
         void api.updateBoard(get().boardId!, { backgroundStyle: next });
       }
+    },
+
+    toggleBackgroundStyle: () => {
+      const next: BoardBackground = get().backgroundStyle === 'dotted' ? 'plain' : 'dotted';
+      get().setBackgroundStyle(next);
     },
 
     clearSamples: async () => {
@@ -668,6 +737,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     openAuthModal: (mode = 'login') =>
       set({ authModalOpen: true, authModalMode: mode, openPopover: 'none' }),
     closeAuthModal: () => set({ authModalOpen: false }),
+    updateUserLocal: (user) => set({ user }),
 
     handleAuthSuccess: async (user, boards, preferredBoardId) => {
       set({ user, boards, isGuestPreview: false, guestDirty: false, authModalOpen: false });
@@ -724,7 +794,12 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         presence: [],
         ephemeralTransforms: {},
         selectedId: null,
+        selectedIds: [],
         editingId: null,
+        followingClientId: null,
+        jumpTarget: null,
+        accountModalOpen: false,
+        templateModalOpen: false,
         canUndo: false,
         canRedo: false,
         openPopover: 'none',
@@ -745,17 +820,46 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       }
     },
 
-    setSelectedId: (id) => set({ selectedId: id }),
+    setSelectedId: (id) => set({ selectedId: id, selectedIds: id ? [id] : [] }),
+    setSelectedIds: (ids) =>
+      set({ selectedIds: ids, selectedId: ids.length === 1 ? ids[0] : null }),
+    toggleSelectItem: (id) => {
+      const cur = get().selectedIds;
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      set({ selectedIds: next, selectedId: next.length === 1 ? next[0] : null });
+    },
     setEditingId: (id) => {
+      if (id && get().myRole === 'viewer' && !get().isGuestPreview) return;
       set({ editingId: id });
       wsClient?.send({ type: 'activity', itemId: id, mode: id ? 'editing' : null });
     },
+    setSnapGuides: (snapGuides) => set({ snapGuides }),
     setActiveTool: (tool) => set({ activeTool: tool, openPopover: 'none' }),
     setDrawSettings: (patch) => set((state) => ({ drawSettings: { ...state.drawSettings, ...patch } })),
     setOpenPopover: (openPopover) => set({ openPopover }),
     setShareOpen: (shareOpen) => set({ shareOpen, openPopover: 'none' }),
     setExportOpen: (exportOpen) => set({ exportOpen, openPopover: 'none' }),
+    setTemplateModalOpen: (templateModalOpen) => set({ templateModalOpen, openPopover: 'none' }),
+    setAccountModalOpen: (accountModalOpen) => set({ accountModalOpen, openPopover: 'none' }),
     setMembers: (members) => set({ members }),
+    setFollowingClientId: (followingClientId) => set({ followingClientId }),
+    jumpToCollaborator: (clientId) => {
+      const person = get().presence.find((p) => p.clientId === clientId);
+      if (!person) return;
+      if (person.cursor) {
+        set({ jumpTarget: { x: person.cursor.x, y: person.cursor.y, seq: Date.now() }, followingClientId: clientId });
+      } else if (person.activeItemId) {
+        const target = get().items.find((i) => i.id === person.activeItemId);
+        if (target) {
+          set({
+            jumpTarget: { x: target.x + target.width / 2, y: target.y + target.height / 2, seq: Date.now() },
+            followingClientId: clientId,
+          });
+        }
+      } else {
+        get().showToast(`${person.displayName} is viewing this board`, 'info');
+      }
+    },
 
     showToast: (text, tone = 'info') => {
       if (toastTimer !== null) window.clearTimeout(toastTimer);
@@ -781,6 +885,24 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
 
     addItem: (type, props, rect) => {
       const state = get();
+      if (state.myRole === 'viewer' && !state.isGuestPreview) {
+        return {
+          id: 'noop',
+          boardId: state.boardId ?? 'guest-board',
+          type,
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          rotation: rect.rotation ?? 0,
+          zIndex: 'a0',
+          version: 1,
+          updatedBy: state.user?.id ?? 'guest',
+          updatedAt: Date.now(),
+          deletedAt: null,
+          props,
+        } as BoardItem;
+      }
       const now = Date.now();
       const newItem: BoardItem = {
         id: nanoid(12),
@@ -804,6 +926,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       set({
         items: sortByZIndex([...state.items, newItem]),
         selectedId: newItem.id,
+        selectedIds: [newItem.id],
         canUndo: undoStack.canUndo(),
         canRedo: undoStack.canRedo(),
         guestDirty: state.isGuestPreview ? true : state.guestDirty,
@@ -847,6 +970,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     commitItemUpdate: (itemId, before, after, recordUndo = true) => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
       if (recordUndo) {
         undoStack.push({ kind: 'update', itemId, before, after });
         set({ canUndo: undoStack.canUndo(), canRedo: undoStack.canRedo() });
@@ -855,14 +979,27 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     deleteItem: (itemId) => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
       const target = get().items.find((i) => i.id === itemId);
       if (!target) return;
       undoStack.push({ kind: 'delete', item: target });
-      set({ canUndo: undoStack.canUndo(), canRedo: undoStack.canRedo() });
+      set({
+        canUndo: undoStack.canUndo(),
+        canRedo: undoStack.canRedo(),
+        selectedIds: get().selectedIds.filter((id) => id !== itemId),
+      });
       execDeleteNoHistory(itemId);
     },
 
+    deleteSelected: () => {
+      const ids = [...get().selectedIds];
+      if (ids.length === 0) return;
+      for (const id of ids) get().deleteItem(id);
+      set({ selectedId: null, selectedIds: [] });
+    },
+
     duplicateItem: (itemId) => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
       const target = get().items.find((i) => i.id === itemId);
       if (!target) return;
       get().addItem(
@@ -876,6 +1013,53 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
           rotation: target.rotation + 1.5,
         },
       );
+    },
+
+    duplicateSelected: () => {
+      const ids = [...get().selectedIds];
+      const created: string[] = [];
+      for (const id of ids) {
+        const target = get().items.find((i) => i.id === id);
+        if (!target) continue;
+        const copy = get().addItem(
+          target.type,
+          structuredClone(target.props),
+          {
+            x: target.x + 28,
+            y: target.y + 28,
+            width: target.width,
+            height: target.height,
+            rotation: target.rotation,
+          },
+        );
+        created.push(copy.id);
+      }
+      if (created.length > 0) {
+        set({ selectedIds: created, selectedId: created.length === 1 ? created[0] : null });
+      }
+    },
+
+    alignSelected: (axis) => {
+      const ids = get().selectedIds;
+      const selected = get().items.filter((i) => ids.includes(i.id));
+      if (selected.length < 2) return;
+      const minX = Math.min(...selected.map((i) => i.x));
+      const minY = Math.min(...selected.map((i) => i.y));
+      const maxX = Math.max(...selected.map((i) => i.x + i.width));
+      const maxY = Math.max(...selected.map((i) => i.y + i.height));
+      const midX = (minX + maxX) / 2;
+      const midY = (minY + maxY) / 2;
+
+      for (const item of selected) {
+        if (axis === 'left') get().commitItemUpdate(item.id, { x: item.x }, { x: Math.round(minX) }, true);
+        if (axis === 'centerX') {
+          get().commitItemUpdate(item.id, { x: item.x }, { x: Math.round(midX - item.width / 2) }, true);
+        }
+        if (axis === 'top') get().commitItemUpdate(item.id, { y: item.y }, { y: Math.round(minY) }, true);
+        if (axis === 'centerY') {
+          get().commitItemUpdate(item.id, { y: item.y }, { y: Math.round(midY - item.height / 2) }, true);
+        }
+      }
     },
 
     reorderItem: (itemId, direction) => {
@@ -909,6 +1093,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     undo: () => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
       const entry = undoStack.popUndo();
       if (!entry) return;
       set({ canUndo: undoStack.canUndo(), canRedo: undoStack.canRedo() });
@@ -922,6 +1107,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     redo: () => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
       const entry = undoStack.popRedo();
       if (!entry) return;
       set({ canUndo: undoStack.canUndo(), canRedo: undoStack.canRedo() });
@@ -962,6 +1148,28 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
           y: center.y - spec.h / 2,
           width: spec.w,
           height: spec.h,
+          rotation: Math.round((Math.random() - 0.5) * 14),
+        },
+      );
+    },
+
+    addStampPreset: (spec, center) => {
+      const w = spec.shape === 'round' ? 92 : 126;
+      const h = spec.shape === 'round' ? 92 : 40;
+      return get().addItem(
+        'stamp',
+        {
+          kind: spec.kind,
+          text: spec.text,
+          inkColor: spec.inkColor,
+          shape: spec.shape,
+          seed: Math.floor(Math.random() * 100000),
+        },
+        {
+          x: center.x - w / 2,
+          y: center.y - h / 2,
+          width: w,
+          height: h,
           rotation: Math.round((Math.random() - 0.5) * 14),
         },
       );
