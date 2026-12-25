@@ -12,7 +12,7 @@ interface CutoutTitleProps {
 }
 
 const SIZE_STYLES = {
-  sm: { fontSize: '20px', gap: '3px', spaceWidth: '10px', padScale: 0.65 },
+  sm: { fontSize: '18px', gap: '2.5px', spaceWidth: '8px', padScale: 0.5 },
   md: { fontSize: '30px', gap: '4px', spaceWidth: '14px', padScale: 0.85 },
   lg: { fontSize: '38px', gap: '5px', spaceWidth: '18px', padScale: 1 },
 } as const;
@@ -63,12 +63,12 @@ export function CutoutTitle({
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={(e) => onCommitText(e.currentTarget.value.trim() || 'Vision board')}
+          onBlur={(e) => onCommitText(e.currentTarget.value.trim() || 'Vision board 2027')}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === 'Enter' || e.key === 'Escape') {
               e.preventDefault();
-              onCommitText(e.currentTarget.value.trim() || 'Vision board');
+              onCommitText(e.currentTarget.value.trim() || 'Vision board 2027');
             }
           }}
           className="w-full rounded-md bg-white/95 px-3 py-1.5 text-center font-bold select-text outline-none"

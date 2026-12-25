@@ -100,8 +100,8 @@ export function AuthModal() {
           : 'Sign in to access your private and shared vision boards.'
       }
     >
-      <div className="mb-4 flex justify-center py-1">
-        <CutoutTitle text="Vision board" seed={9102} size="sm" />
+      <div className="mb-4 flex max-w-full justify-center overflow-hidden py-1">
+        <CutoutTitle text="Vision board 2027" seed={9102} size="sm" />
       </div>
 
       {/* Mode toggle */}
