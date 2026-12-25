@@ -1,0 +1,164 @@
+import { useEffect, useRef } from 'react';
+import { DownloadSimple, SignIn, SignOut, UsersThree } from '@phosphor-icons/react';
+import { useBoardStore } from '@/store/useBoardStore';
+
+function getInitials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+export function TopRightCluster() {
+  const user = useBoardStore((s) => s.user);
+  const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
+  const presence = useBoardStore((s) => s.presence);
+  const openPopover = useBoardStore((s) => s.openPopover);
+  const setOpenPopover = useBoardStore((s) => s.setOpenPopover);
+  const setShareOpen = useBoardStore((s) => s.setShareOpen);
+  const setExportOpen = useBoardStore((s) => s.setExportOpen);
+  const openAuthModal = useBoardStore((s) => s.openAuthModal);
+  const signOut = useBoardStore((s) => s.signOut);
+
+  const accountRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (openPopover !== 'account') return;
+    const onDown = (e: PointerEvent) => {
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setOpenPopover('none');
+      }
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [openPopover, setOpenPopover]);
+
+  // Deduplicate active viewers by userId so multi-tab users don't clutter stack
+  const uniqueViewers = Array.from(
+    new Map(presence.map((p) => [p.userId, p])).values(),
+  );
+
+  return (
+    <div
+      className="fixed top-3 right-3 flex items-center gap-2 sm:top-4 sm:right-4"
+      style={{ zIndex: 'var(--z-popover)' }}
+    >
+      {/* Active viewers stack */}
+      {!isGuestPreview && uniqueViewers.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShareOpen(true)}
+          aria-label={`${uniqueViewers.length} ${uniqueViewers.length === 1 ? 'person' : 'people'} viewing this board`}
+          className="floating-panel hidden h-11 items-center -space-x-2 rounded-full px-2.5 sm:flex"
+        >
+          {uniqueViewers.slice(0, 4).map((v) => (
+            <span
+              key={v.userId}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold text-white ring-2 ring-[#FFFDF9]"
+              style={{ backgroundColor: v.avatarColor }}
+              title={v.displayName}
+            >
+              {getInitials(v.displayName)}
+            </span>
+          ))}
+          {uniqueViewers.length > 4 && (
+            <span
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ring-2 ring-[#FFFDF9]"
+              style={{ backgroundColor: 'var(--color-pastel-cream)', color: 'var(--color-ink)' }}
+            >
+              +{uniqueViewers.length - 4}
+            </span>
+          )}
+        </button>
+      )}
+
+      {/* Export button */}
+      <button
+        type="button"
+        onClick={() => setExportOpen(true)}
+        aria-label="Export vision board"
+        className="floating-panel flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors hover:bg-white sm:px-3.5"
+        style={{ color: 'var(--color-ink)' }}
+      >
+        <DownloadSimple size={18} weight="regular" aria-hidden="true" />
+        <span className="hidden sm:inline">Export</span>
+      </button>
+
+      {/* Share / Sign-in primary pill */}
+      {isGuestPreview ? (
+        <button
+          type="button"
+          onClick={() => openAuthModal('register')}
+          className="flex h-11 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 sm:px-4"
+          style={{
+            backgroundColor: 'var(--color-ink)',
+            color: 'var(--color-on-ink)',
+          }}
+        >
+          <SignIn size={18} weight="regular" aria-hidden="true" />
+          <span className="whitespace-nowrap">Sign in</span>
+        </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            aria-label="Share and collaborate"
+            className="flex h-11 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90"
+            style={{
+              backgroundColor: 'var(--color-ink)',
+              color: 'var(--color-on-ink)',
+            }}
+          >
+            <UsersThree size={18} weight="regular" aria-hidden="true" />
+            <span className="hidden sm:inline">Share</span>
+          </button>
+
+          <div ref={accountRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenPopover(openPopover === 'account' ? 'none' : 'account')}
+              aria-expanded={openPopover === 'account'}
+              aria-label={`Account menu for ${user?.displayName ?? 'user'}`}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-xs font-bold text-white shadow-sm ring-2 ring-[#FFFDF9]"
+              style={{ backgroundColor: user?.avatarColor ?? 'var(--color-accent-blush)' }}
+            >
+              {getInitials(user?.displayName ?? '?')}
+            </button>
+
+            {openPopover === 'account' && (
+              <div
+                role="dialog"
+                aria-label="Account"
+                className="popover-enter absolute right-0 mt-2 w-56 rounded-2xl p-3"
+                style={{
+                  backgroundColor: 'var(--color-paper)',
+                  border: '1px solid var(--color-border)',
+                  boxShadow: 'var(--shadow-modal)',
+                }}
+              >
+                <p className="m-0 truncate text-sm font-bold" style={{ color: 'var(--color-ink)' }}>
+                  {user?.displayName}
+                </p>
+                <p className="m-0 mb-3 truncate text-xs" style={{ color: 'var(--color-ink-subtle)' }}>
+                  {user?.email}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors hover:bg-black/5"
+                  style={{ color: 'var(--color-ink)' }}
+                >
+                  <SignOut size={16} aria-hidden="true" />
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

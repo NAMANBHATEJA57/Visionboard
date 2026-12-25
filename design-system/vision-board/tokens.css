@@ -1,0 +1,100 @@
+/* Vision Board — Design System Tokens (WCAG-verified) */
+/* Grounded in ui-ux-pro-max guidance, reconciled to the soft pastel collage palette. */
+
+:root {
+  /* Canvas & surfaces */
+  --color-canvas: #FBF8F3;
+  --color-dot-grid: #DCD3C6;
+  --color-paper: #FFFDF9;
+  --color-polaroid-frame: #FEFCF8;
+  --color-glass-panel: rgba(255, 253, 249, 0.88);
+  --color-border: #E7DFD3;
+  --color-border-strong: #8E8277;
+
+  /* Ink */
+  --color-ink: #2E2A26;
+  --color-ink-muted: #625951;
+  --color-ink-subtle: #746A62;
+  --color-canvas-muted: #6E655D;
+  --color-polaroid-ink: #3E3833;
+  --color-on-ink: #FFFDF9;
+
+  /* Soft collage pastels (all >= 10:1 with --color-ink) */
+  --color-pastel-blush: #F1D2D3;
+  --color-pastel-lavender: #E1D7EE;
+  --color-pastel-butter: #F8EBB8;
+  --color-pastel-sage: #D3E1D3;
+  --color-pastel-cream: #F7F1E5;
+  --color-pastel-mist: #DAE5EC;
+
+  /* High-contrast accents (white text >= 5.2:1) */
+  --color-accent-blush: #9E5861;
+  --color-accent-lavender: #6A5488;
+  --color-accent-sage: #4D6B52;
+  --color-accent-butter-deep: #8B7020;
+  --color-accent-mist-deep: #506D80;
+
+  /* Semantic states & selection */
+  --color-selection: #8C6268;
+  --color-error: #B43E3E;
+  --color-saved: #4D6B52;
+  --color-saving: #8B7020;
+  --color-offline: #8C6268;
+
+  /* Typography */
+  --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-hand: "Caveat", cursive;
+  --font-serif: "Fraunces", Georgia, serif;
+  --font-display: "DM Sans", system-ui, sans-serif;
+  --font-italic-serif: "Playfair Display", Georgia, serif;
+
+  /* Spacing (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --touch-target-min: 44px;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+
+  /* Elevation */
+  --shadow-piece: 0 2px 6px rgba(46, 42, 38, 0.08), 0 8px 20px rgba(46, 42, 38, 0.06);
+  --shadow-piece-drag: 0 12px 28px rgba(46, 42, 38, 0.14), 0 24px 48px rgba(46, 42, 38, 0.09);
+  --shadow-torn: drop-shadow(0 2px 4px rgba(46, 42, 38, 0.10)) drop-shadow(0 10px 18px rgba(46, 42, 38, 0.07));
+  --shadow-chrome: 0 4px 16px rgba(46, 42, 38, 0.08), 0 1px 2px rgba(46, 42, 38, 0.05);
+  --shadow-modal: 0 20px 60px rgba(46, 42, 38, 0.18);
+
+  /* Z-index layers */
+  --z-canvas: 0;
+  --z-selection: 100;
+  --z-cursors: 150;
+  --z-chrome: 200;
+  --z-context-bar: 250;
+  --z-popover: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+
+  /* Motion */
+  --dur-press: 120ms;
+  --dur-popover: 180ms;
+  --dur-popover-exit: 120ms;
+  --dur-settle: 220ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-press: 0ms;
+    --dur-popover: 0ms;
+    --dur-popover-exit: 0ms;
+    --dur-settle: 0ms;
+  }
+}

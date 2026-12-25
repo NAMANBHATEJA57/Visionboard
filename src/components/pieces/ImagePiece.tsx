@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ImageItemProps } from '@shared/types';
+import { WashiTape } from './WashiTape';
+
+interface ImagePieceProps {
+  props: ImageItemProps;
+  width: number;
+  height: number;
+  itemId: string;
+  isDragging: boolean;
+  isEditing: boolean;
+  onStartEdit: () => void;
+  onCommitCaption: (caption: string) => void;
+}
+
+export function ImagePiece({
+  props,
+  isDragging,
+  isEditing,
+  onStartEdit,
+  onCommitCaption,
+}: ImagePieceProps) {
+  const [draftCaption, setDraftCaption] = useState(props.caption);
+  const [broken, setBroken] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setDraftCaption(props.caption);
+  }, [props.caption]);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [props.src]);
+
+  useEffect(() => {
+    if (isEditing && props.frameStyle === 'polaroid') {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, [isEditing, props.frameStyle]);
+
+  const seed = props.src.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 17);
+  const shadowClass = isDragging ? 'piece-shadow-drag' : 'piece-shadow-rest';
+
+  const imgEl = broken ? (
+    <div
+      className="flex h-full w-full flex-col items-center justify-center gap-1 p-3 text-center text-xs"
+      style={{ backgroundColor: 'var(--color-pastel-cream)', color: 'var(--color-ink-muted)' }}
+    >
+      <span className="font-semibold">Image unavailable</span>
+      <span>Link failed to load</span>
+    </div>
+  ) : (
+    <img
+      src={props.src}
+      alt={props.alt || props.caption || 'Vision board image'}
+      draggable={false}
+      onError={() => setBroken(true)}
+      className="block h-full w-full select-none object-cover"
+      loading="eager"
+      decoding="async"
+    />
+  );
+
+  if (props.frameStyle === 'polaroid') {
+    return (
+      <div
+        className={`paper-grain relative flex h-full w-full flex-col ${shadowClass}`}
+        style={{
+          backgroundColor: 'var(--color-polaroid-frame)',
+          padding: '10px 10px 44px 10px',
+          borderRadius: '3px',
+          border: '1px solid rgba(46,42,38,0.06)',
+        }}
+      >
+        <WashiTape style={props.tape} color={props.tapeColor} seed={seed} />
+        <div
+          className="relative flex-1 overflow-hidden"
+          style={{
+            backgroundColor: 'var(--color-pastel-cream)',
+            boxShadow: 'inset 0 1px 2px rgba(46,42,38,0.10)',
+          }}
+        >
+          {imgEl}
+        </div>
+        <div
+          className="absolute right-2.5 bottom-0 left-2.5 flex h-[44px] items-center justify-center"
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onStartEdit();
+          }}
+        >
+          {isEditing ? (
+            <input
+              ref={inputRef}
+              autoFocus
+              type="text"
+              aria-label="Edit Polaroid caption"
+              value={draftCaption}
+              maxLength={120}
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onChange={(e) => setDraftCaption(e.target.value)}
+              onBlur={(e) => onCommitCaption(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Enter' || e.key === 'Escape') {
+                  e.preventDefault();
+                  onCommitCaption(e.key === 'Escape' ? props.caption : e.currentTarget.value);
+                }
+              }}
+              placeholder="Write a caption…"
+              className="w-full rounded bg-white/85 px-1.5 py-0.5 text-center select-text outline-none"
+              style={{
+                fontFamily: props.captionFont === 'hand' ? 'var(--font-hand)' : 'var(--font-ui)',
+                fontSize: props.captionFont === 'hand' ? '22px' : '13px',
+                color: 'var(--color-polaroid-ink)',
+                border: '1px solid var(--color-selection)',
+              }}
+            />
+          ) : (
+            <span
+              className="block max-w-full truncate px-1 text-center"
+              style={{
+                fontFamily: props.captionFont === 'hand' ? 'var(--font-hand)' : 'var(--font-ui)',
+                fontSize: props.captionFont === 'hand' ? '22px' : '13px',
+                fontWeight: props.captionFont === 'hand' ? 500 : 500,
+                color: props.caption ? 'var(--color-polaroid-ink)' : 'var(--color-ink-subtle)',
+              }}
+            >
+              {props.caption || 'Double-click to caption'}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (props.frameStyle === 'print') {
+    return (
+      <div
+        className={`paper-grain relative h-full w-full ${shadowClass}`}
+        style={{
+          backgroundColor: 'var(--color-paper)',
+          padding: '8px',
+          borderRadius: '2px',
+          border: '1px solid rgba(46,42,38,0.08)',
+        }}
+      >
+        <WashiTape style={props.tape} color={props.tapeColor} seed={seed} />
+        <div className="relative h-full w-full overflow-hidden">{imgEl}</div>
+      </div>
+    );
+  }
+
+  // Poster: clean full-bleed art print with grounded paper shadow
+  return (
+    <div
+      className={`relative h-full w-full ${shadowClass}`}
+      style={{
+        backgroundColor: 'var(--color-paper)',
+        borderRadius: '2px',
+      }}
+    >
+      <WashiTape style={props.tape} color={props.tapeColor} seed={seed} />
+      <div className="relative h-full w-full overflow-hidden rounded-[2px]">{imgEl}</div>
+    </div>
+  );
+}

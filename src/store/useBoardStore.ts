@@ -1,0 +1,994 @@
+import { nanoid } from 'nanoid';
+import { create } from 'zustand';
+import { api, ApiError } from '@/lib/api';
+import { UndoStack, type UndoEntry } from '@/lib/undoStack';
+import { BoardWsClient, type WsConnectionState } from '@/lib/wsClient';
+import { buildSampleItems, SAMPLE_BOARD_TITLE } from '@shared/sampleBoard';
+import type {
+  BoardItem,
+  BoardMember,
+  BoardRole,
+  BoardSummary,
+  CollaboratorPresence,
+  CreateItemInput,
+  DoodleKind,
+  ItemPatch,
+  NoteColor,
+  UserSummary,
+  WsServerMessage,
+} from '@shared/types';
+import { generateKeyBetween, sortByZIndex } from '@shared/zIndex';
+
+export type SaveStatus = 'saved' | 'saving' | 'offline' | 'error' | 'guest';
+export type ActiveTool = 'select' | 'draw';
+
+export interface DrawSettings {
+  strokeColor: string;
+  strokeWidth: number;
+}
+
+export interface EphemeralTransform {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+}
+
+interface ToastMessage {
+  id: string;
+  text: string;
+  tone: 'info' | 'error' | 'success';
+}
+
+interface BoardStoreState {
+  // Auth & workspace
+  authLoading: boolean;
+  user: UserSummary | null;
+  boards: BoardSummary[];
+  boardId: string | null;
+  boardTitle: string;
+  backgroundStyle: 'dotted' | 'plain';
+  myRole: BoardRole;
+  isGuestPreview: boolean;
+  guestDirty: boolean;
+  members: BoardMember[];
+
+  // Items & selection
+  items: BoardItem[];
+  selectedId: string | null;
+  editingId: string | null;
+
+  // Tooling & modals
+  activeTool: ActiveTool;
+  drawSettings: DrawSettings;
+  openPopover: 'none' | 'photo' | 'doodle' | 'boards' | 'account';
+  shareOpen: boolean;
+  exportOpen: boolean;
+  authModalOpen: boolean;
+  authModalMode: 'login' | 'register';
+  pendingInviteToken: string | null;
+  revokedReason: string | null;
+
+  // History & persistence
+  canUndo: boolean;
+  canRedo: boolean;
+  saveStatus: SaveStatus;
+  wsState: WsConnectionState;
+
+  // Live collab
+  selfClientId: string | null;
+  presence: CollaboratorPresence[];
+  ephemeralTransforms: Record<string, EphemeralTransform>;
+
+  // Notifications
+  toast: ToastMessage | null;
+
+  // Internal helpers
+  bootstrap: () => Promise<void>;
+  loadBoard: (boardId: string) => Promise<void>;
+  createNewBoard: (title?: string, withSample?: boolean) => Promise<void>;
+  duplicateCurrentBoard: () => Promise<void>;
+  deleteBoardById: (boardId: string) => Promise<void>;
+  renameBoard: (title: string) => void;
+  toggleBackgroundStyle: () => void;
+  clearSamples: () => Promise<void>;
+
+  // Auth actions
+  openAuthModal: (mode?: 'login' | 'register') => void;
+  closeAuthModal: () => void;
+  handleAuthSuccess: (user: UserSummary, boards: BoardSummary[], preferredBoardId?: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  dismissRevokedNotice: () => Promise<void>;
+  tryAcceptInviteToken: (token: string) => Promise<void>;
+
+  // UI state setters
+  setSelectedId: (id: string | null) => void;
+  setEditingId: (id: string | null) => void;
+  setActiveTool: (tool: ActiveTool) => void;
+  setDrawSettings: (patch: Partial<DrawSettings>) => void;
+  setOpenPopover: (popover: BoardStoreState['openPopover']) => void;
+  setShareOpen: (open: boolean) => void;
+  setExportOpen: (open: boolean) => void;
+  setMembers: (members: BoardMember[]) => void;
+  showToast: (text: string, tone?: ToastMessage['tone']) => void;
+  clearToast: () => void;
+
+  // Board piece CRUD & history
+  addItem: (
+    type: BoardItem['type'],
+    props: BoardItem['props'],
+    rect: { x: number; y: number; width: number; height: number; rotation?: number },
+  ) => BoardItem;
+  updateItemLocal: (itemId: string, patch: ItemPatch) => void;
+  commitItemUpdate: (
+    itemId: string,
+    before: ItemPatch,
+    after: ItemPatch,
+    recordUndo?: boolean,
+  ) => void;
+  deleteItem: (itemId: string) => void;
+  duplicateItem: (itemId: string) => void;
+  reorderItem: (itemId: string, direction: 'forward' | 'backward' | 'front' | 'back') => void;
+  undo: () => void;
+  redo: () => void;
+  getNextZIndex: () => string;
+
+  // Real-time broadcasts
+  broadcastCursor: (x: number | null, y: number | null) => void;
+  broadcastActivity: (itemId: string | null, mode: 'dragging' | 'editing' | null) => void;
+  broadcastEphemeralTransform: (itemId: string, t: EphemeralTransform) => void;
+  addDoodlePreset: (kind: DoodleKind, center: { x: number; y: number }, color?: string) => BoardItem;
+  getClaimableItems: () => CreateItemInput[];
+  getNextNoteColor: () => NoteColor;
+}
+
+const NOTE_COLOR_CYCLE: NoteColor[] = ['blush', 'butter', 'sage', 'lavender', 'cream', 'mist'];
+let noteCycleIdx = 0;
+
+let wsClient: BoardWsClient | null = null;
+const undoStack = new UndoStack();
+let pendingAcks = new Set<string>();
+let toastTimer: number | null = null;
+
+function disconnectWs(): void {
+  if (wsClient) {
+    wsClient.close();
+    wsClient = null;
+  }
+}
+
+function getGuestSampleBoard(): BoardItem[] {
+  return buildSampleItems('guest-board', 'guest');
+}
+
+export const useBoardStore = create<BoardStoreState>((set, get) => {
+  const applyLocalPatch = (items: BoardItem[], itemId: string, patch: ItemPatch): BoardItem[] => {
+    const next = items.map((item) => {
+      if (item.id !== itemId) return item;
+      const mergedProps = patch.props
+        ? ({ ...item.props, ...patch.props } as BoardItem['props'])
+        : item.props;
+      return {
+        ...item,
+        x: patch.x ?? item.x,
+        y: patch.y ?? item.y,
+        width: patch.width ?? item.width,
+        height: patch.height ?? item.height,
+        rotation: patch.rotation ?? item.rotation,
+        zIndex: patch.zIndex ?? item.zIndex,
+        deletedAt: patch.deletedAt !== undefined ? patch.deletedAt : item.deletedAt,
+        props: mergedProps,
+        updatedAt: Date.now(),
+      } as BoardItem;
+    });
+    return sortByZIndex(next);
+  };
+
+  const clearAck = (reqId?: string) => {
+    if (reqId) pendingAcks.delete(reqId);
+    if (pendingAcks.size === 0 && !get().isGuestPreview) {
+      set({ saveStatus: 'saved' });
+    }
+  };
+
+  const handleWsMessage = (msg: WsServerMessage) => {
+    switch (msg.type) {
+      case 'hello': {
+        set({
+          selfClientId: msg.selfClientId,
+          presence: msg.presence,
+          items: sortByZIndex(msg.items.filter((i) => !i.deletedAt)),
+          boardTitle: msg.title,
+          backgroundStyle: msg.backgroundStyle,
+          saveStatus: 'saved',
+        });
+        return;
+      }
+      case 'presence': {
+        set({ presence: msg.presence });
+        return;
+      }
+      case 'cursor': {
+        set((state) => {
+          const exists = state.presence.some((p) => p.clientId === msg.clientId);
+          if (!exists) return state;
+          return {
+            presence: state.presence.map((p) =>
+              p.clientId === msg.clientId
+                ? {
+                    ...p,
+                    cursor: msg.x === null || msg.y === null ? null : { x: msg.x, y: msg.y },
+                    lastSeen: Date.now(),
+                  }
+                : p,
+            ),
+          };
+        });
+        return;
+      }
+      case 'activity': {
+        set((state) => ({
+          presence: state.presence.map((p) =>
+            p.clientId === msg.clientId
+              ? { ...p, activeItemId: msg.itemId, activeMode: msg.mode, lastSeen: Date.now() }
+              : p,
+          ),
+        }));
+        return;
+      }
+      case 'ephemeral_transform': {
+        set((state) => ({
+          ephemeralTransforms: {
+            ...state.ephemeralTransforms,
+            [msg.itemId]: {
+              x: msg.x,
+              y: msg.y,
+              width: msg.width,
+              height: msg.height,
+              rotation: msg.rotation,
+            },
+          },
+        }));
+        return;
+      }
+      case 'item_created': {
+        set((state) => {
+          const others = state.items.filter((i) => i.id !== msg.item.id);
+          return {
+            items: sortByZIndex([...others, msg.item]),
+          };
+        });
+        if (msg.reqId) clearAck(msg.reqId);
+        return;
+      }
+      case 'item_updated': {
+        set((state) => {
+          const nextEphemeral = { ...state.ephemeralTransforms };
+          delete nextEphemeral[msg.item.id];
+          if (msg.item.deletedAt) {
+            return {
+              items: state.items.filter((i) => i.id !== msg.item.id),
+              selectedId: state.selectedId === msg.item.id ? null : state.selectedId,
+              ephemeralTransforms: nextEphemeral,
+            };
+          }
+          const exists = state.items.some((i) => i.id === msg.item.id);
+          const nextItems = exists
+            ? state.items.map((i) => (i.id === msg.item.id ? msg.item : i))
+            : [...state.items, msg.item];
+          return {
+            items: sortByZIndex(nextItems),
+            ephemeralTransforms: nextEphemeral,
+          };
+        });
+        if (msg.reqId) clearAck(msg.reqId);
+        return;
+      }
+      case 'item_deleted': {
+        set((state) => {
+          const nextEphemeral = { ...state.ephemeralTransforms };
+          delete nextEphemeral[msg.itemId];
+          return {
+            items: state.items.filter((i) => i.id !== msg.itemId),
+            selectedId: state.selectedId === msg.itemId ? null : state.selectedId,
+            editingId: state.editingId === msg.itemId ? null : state.editingId,
+            ephemeralTransforms: nextEphemeral,
+          };
+        });
+        if (msg.reqId) clearAck(msg.reqId);
+        return;
+      }
+      case 'board_meta': {
+        set((state) => ({
+          boardTitle: msg.title,
+          backgroundStyle: msg.backgroundStyle,
+          boards: state.boards.map((b) =>
+            b.id === state.boardId
+              ? { ...b, title: msg.title, backgroundStyle: msg.backgroundStyle }
+              : b,
+          ),
+        }));
+        if (msg.reqId) clearAck(msg.reqId);
+        return;
+      }
+      case 'samples_cleared': {
+        const deletedSet = new Set(msg.deletedIds);
+        set((state) => ({
+          items: state.items.filter((i) => !deletedSet.has(i.id)),
+          selectedId: state.selectedId && deletedSet.has(state.selectedId) ? null : state.selectedId,
+        }));
+        return;
+      }
+      case 'ack': {
+        clearAck(msg.reqId);
+        return;
+      }
+      case 'error': {
+        if (msg.reqId) pendingAcks.delete(msg.reqId);
+        set({ saveStatus: 'error' });
+        get().showToast(msg.message, 'error');
+        return;
+      }
+      case 'revoked': {
+        disconnectWs();
+        set({
+          revokedReason: msg.reason,
+          shareOpen: false,
+          openPopover: 'none',
+          presence: [],
+          ephemeralTransforms: {},
+        });
+        return;
+      }
+      case 'pong':
+        return;
+    }
+  };
+
+  const connectBoardWs = (boardId: string) => {
+    disconnectWs();
+    pendingAcks.clear();
+    wsClient = new BoardWsClient(boardId, handleWsMessage, (wsState) => {
+      set({ wsState });
+      if (wsState === 'closed' && !get().isGuestPreview && !get().revokedReason) {
+        set({ saveStatus: 'offline' });
+      }
+    });
+    wsClient.connect();
+  };
+
+  const applyUndoRedoEntry = (entry: UndoEntry, mode: 'undo' | 'redo') => {
+    const state = get();
+    set({
+      canUndo: undoStack.canUndo(),
+      canRedo: undoStack.canRedo(),
+    });
+
+    if (entry.kind === 'create') {
+      if (mode === 'undo') {
+        state.deleteItem(entry.item.id); // Wait — don't push onto undo stack again!
+      }
+    }
+  };
+
+  const execDeleteNoHistory = (itemId: string) => {
+    const state = get();
+    set({
+      items: state.items.filter((i) => i.id !== itemId),
+      selectedId: state.selectedId === itemId ? null : state.selectedId,
+      editingId: state.editingId === itemId ? null : state.editingId,
+      guestDirty: state.isGuestPreview ? true : state.guestDirty,
+    });
+    if (state.isGuestPreview || !state.boardId) return;
+
+    const reqId = nanoid(8);
+    if (wsClient?.send({ type: 'op_delete', reqId, itemId })) {
+      pendingAcks.add(reqId);
+      set({ saveStatus: 'saving' });
+    } else {
+      set({ saveStatus: 'saving' });
+      void api
+        .deleteItemRest(state.boardId, itemId)
+        .then(() => set({ saveStatus: 'saved' }))
+        .catch(() => set({ saveStatus: 'error' }));
+    }
+  };
+
+  const execRestoreNoHistory = (item: BoardItem) => {
+    const state = get();
+    set({
+      items: sortByZIndex([...state.items.filter((i) => i.id !== item.id), item]),
+      selectedId: item.id,
+      guestDirty: state.isGuestPreview ? true : state.guestDirty,
+    });
+    if (state.isGuestPreview || !state.boardId) return;
+
+    const reqId = nanoid(8);
+    if (wsClient?.send({ type: 'op_restore', reqId, itemId: item.id })) {
+      pendingAcks.add(reqId);
+      set({ saveStatus: 'saving' });
+    } else {
+      set({ saveStatus: 'saving' });
+      void api
+        .patchItemRest(state.boardId, item.id, { deletedAt: null })
+        .then(() => set({ saveStatus: 'saved' }))
+        .catch(() => set({ saveStatus: 'error' }));
+    }
+  };
+
+  const execPatchNoHistory = (itemId: string, patch: ItemPatch) => {
+    const state = get();
+    set({
+      items: applyLocalPatch(state.items, itemId, patch),
+      guestDirty: state.isGuestPreview ? true : state.guestDirty,
+    });
+    if (state.isGuestPreview || !state.boardId) return;
+
+    const reqId = nanoid(8);
+    if (wsClient?.send({ type: 'op_update', reqId, itemId, patch })) {
+      pendingAcks.add(reqId);
+      set({ saveStatus: 'saving' });
+    } else {
+      set({ saveStatus: 'saving' });
+      void api
+        .patchItemRest(state.boardId, itemId, patch)
+        .then(() => set({ saveStatus: 'saved' }))
+        .catch(() => {
+          set({ saveStatus: 'error' });
+          get().showToast('Could not save changes — check your connection.', 'error');
+        });
+    }
+  };
+
+  void applyUndoRedoEntry;
+
+  return {
+    authLoading: true,
+    user: null,
+    boards: [],
+    boardId: null,
+    boardTitle: SAMPLE_BOARD_TITLE,
+    backgroundStyle: 'dotted',
+    myRole: 'owner',
+    isGuestPreview: true,
+    guestDirty: false,
+    members: [],
+
+    items: [],
+    selectedId: null,
+    editingId: null,
+
+    activeTool: 'select',
+    drawSettings: { strokeColor: '#6A5488', strokeWidth: 3 },
+    openPopover: 'none',
+    shareOpen: false,
+    exportOpen: false,
+    authModalOpen: false,
+    authModalMode: 'login',
+    pendingInviteToken: null,
+    revokedReason: null,
+
+    canUndo: false,
+    canRedo: false,
+    saveStatus: 'guest',
+    wsState: 'closed',
+
+    selfClientId: null,
+    presence: [],
+    ephemeralTransforms: {},
+    toast: null,
+
+    bootstrap: async () => {
+      const params = new URLSearchParams(window.location.search);
+      const inviteToken = params.get('invite');
+      const requestedBoard = params.get('board');
+
+      if (inviteToken) {
+        set({ pendingInviteToken: inviteToken });
+      }
+
+      try {
+        const { user } = await api.me();
+        if (!user) {
+          set({
+            authLoading: false,
+            user: null,
+            isGuestPreview: true,
+            items: getGuestSampleBoard(),
+            boardTitle: SAMPLE_BOARD_TITLE,
+            saveStatus: 'guest',
+            authModalOpen: Boolean(inviteToken),
+            authModalMode: 'register',
+          });
+          return;
+        }
+
+        if (inviteToken) {
+          try {
+            const accepted = await api.acceptInvite(inviteToken);
+            params.delete('invite');
+            params.set('board', accepted.boardId);
+            window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+            set({ pendingInviteToken: null });
+            get().showToast(`Joined "${accepted.title}"`, 'success');
+            const { boards } = await api.listBoards();
+            set({ user, boards, isGuestPreview: false, authLoading: false });
+            await get().loadBoard(accepted.boardId);
+            return;
+          } catch (err) {
+            if (err instanceof ApiError) {
+              get().showToast(err.message, 'error');
+            }
+            set({ pendingInviteToken: null });
+          }
+        }
+
+        const { boards } = await api.listBoards();
+        set({ user, boards, isGuestPreview: false, authLoading: false });
+
+        if (boards.length === 0) {
+          await get().createNewBoard(SAMPLE_BOARD_TITLE, true);
+          return;
+        }
+
+        const targetId =
+          requestedBoard && boards.some((b) => b.id === requestedBoard)
+            ? requestedBoard
+            : boards[0].id;
+        await get().loadBoard(targetId);
+      } catch {
+        set({
+          authLoading: false,
+          user: null,
+          isGuestPreview: true,
+          items: getGuestSampleBoard(),
+          boardTitle: SAMPLE_BOARD_TITLE,
+          saveStatus: 'guest',
+        });
+      }
+    },
+
+    loadBoard: async (boardId: string) => {
+      disconnectWs();
+      undoStack.clear();
+      set({
+        selectedId: null,
+        editingId: null,
+        canUndo: false,
+        canRedo: false,
+        ephemeralTransforms: {},
+        presence: [],
+        revokedReason: null,
+        openPopover: 'none',
+      });
+      try {
+        const data = await api.getBoard(boardId);
+        const params = new URLSearchParams(window.location.search);
+        params.set('board', boardId);
+        window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+        set({
+          boardId: data.board.id,
+          boardTitle: data.board.title,
+          backgroundStyle: data.board.backgroundStyle,
+          myRole: data.board.role,
+          items: sortByZIndex(data.items),
+          members: data.members,
+          isGuestPreview: false,
+          saveStatus: 'saved',
+        });
+        connectBoardWs(data.board.id);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          set({ revokedReason: 'You no longer have access to this board.' });
+        } else {
+          get().showToast('Could not load that board.', 'error');
+        }
+      }
+    },
+
+    createNewBoard: async (title = 'Untitled board', withSample = false) => {
+      if (get().isGuestPreview) {
+        get().openAuthModal('register');
+        return;
+      }
+      try {
+        const res = await api.createBoard({ title, withSample });
+        set((state) => ({ boards: [res.board, ...state.boards], openPopover: 'none' }));
+        await get().loadBoard(res.board.id);
+        get().showToast(`Created "${res.board.title}"`, 'success');
+      } catch (err) {
+        get().showToast(err instanceof Error ? err.message : 'Could not create board.', 'error');
+      }
+    },
+
+    duplicateCurrentBoard: async () => {
+      const boardId = get().boardId;
+      if (!boardId || get().isGuestPreview) {
+        get().openAuthModal('register');
+        return;
+      }
+      try {
+        const res = await api.duplicateBoard(boardId);
+        set((state) => ({ boards: [res.board, ...state.boards], openPopover: 'none' }));
+        await get().loadBoard(res.board.id);
+        get().showToast(`Duplicated board`, 'success');
+      } catch {
+        get().showToast('Could not duplicate board.', 'error');
+      }
+    },
+
+    deleteBoardById: async (targetId: string) => {
+      if (get().isGuestPreview) return;
+      try {
+        await api.deleteBoard(targetId);
+        const remaining = get().boards.filter((b) => b.id !== targetId);
+        set({ boards: remaining, openPopover: 'none' });
+        if (get().boardId === targetId) {
+          if (remaining.length > 0) {
+            await get().loadBoard(remaining[0].id);
+          } else {
+            await get().createNewBoard(SAMPLE_BOARD_TITLE, true);
+          }
+        }
+        get().showToast('Board deleted.', 'info');
+      } catch (err) {
+        get().showToast(err instanceof Error ? err.message : 'Could not delete board.', 'error');
+      }
+    },
+
+    renameBoard: (rawTitle: string) => {
+      const title = rawTitle.trim().slice(0, 80) || 'Untitled board';
+      set((state) => ({
+        boardTitle: title,
+        boards: state.boards.map((b) => (b.id === state.boardId ? { ...b, title } : b)),
+      }));
+      if (get().isGuestPreview || !get().boardId) return;
+      const reqId = nanoid(8);
+      if (!wsClient?.send({ type: 'board_meta', reqId, title })) {
+        void api.updateBoard(get().boardId!, { title });
+      }
+    },
+
+    toggleBackgroundStyle: () => {
+      const next: 'dotted' | 'plain' = get().backgroundStyle === 'dotted' ? 'plain' : 'dotted';
+      set({ backgroundStyle: next });
+      if (get().isGuestPreview || !get().boardId) return;
+      const reqId = nanoid(8);
+      if (!wsClient?.send({ type: 'board_meta', reqId, backgroundStyle: next })) {
+        void api.updateBoard(get().boardId!, { backgroundStyle: next });
+      }
+    },
+
+    clearSamples: async () => {
+      if (get().isGuestPreview) {
+        set((state) => ({ items: state.items.filter((i) => !i.isSample), selectedId: null }));
+        return;
+      }
+      const boardId = get().boardId;
+      if (!boardId) return;
+      try {
+        const res = await api.clearSampleItems(boardId);
+        const setIds = new Set(res.deletedIds);
+        set((state) => ({
+          items: state.items.filter((i) => !setIds.has(i.id)),
+          selectedId: state.selectedId && setIds.has(state.selectedId) ? null : state.selectedId,
+          openPopover: 'none',
+        }));
+        get().showToast('Sample pieces cleared.', 'info');
+      } catch {
+        get().showToast('Could not clear sample pieces.', 'error');
+      }
+    },
+
+    openAuthModal: (mode = 'login') =>
+      set({ authModalOpen: true, authModalMode: mode, openPopover: 'none' }),
+    closeAuthModal: () => set({ authModalOpen: false }),
+
+    handleAuthSuccess: async (user, boards, preferredBoardId) => {
+      set({ user, boards, isGuestPreview: false, guestDirty: false, authModalOpen: false });
+      const pendingToken = get().pendingInviteToken;
+      if (pendingToken) {
+        await get().tryAcceptInviteToken(pendingToken);
+        return;
+      }
+      const target = preferredBoardId ?? boards[0]?.id;
+      if (target) {
+        await get().loadBoard(target);
+      } else {
+        await get().createNewBoard(SAMPLE_BOARD_TITLE, true);
+      }
+    },
+
+    tryAcceptInviteToken: async (token: string) => {
+      try {
+        const accepted = await api.acceptInvite(token);
+        const { boards } = await api.listBoards();
+        set({ boards, pendingInviteToken: null });
+        const params = new URLSearchParams(window.location.search);
+        params.delete('invite');
+        window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+        await get().loadBoard(accepted.boardId);
+        get().showToast(`Joined "${accepted.title}"`, 'success');
+      } catch (err) {
+        set({ pendingInviteToken: null });
+        get().showToast(err instanceof Error ? err.message : 'Invite could not be accepted.', 'error');
+        const boards = get().boards;
+        if (boards[0]) await get().loadBoard(boards[0].id);
+      }
+    },
+
+    signOut: async () => {
+      disconnectWs();
+      await api.logout().catch(() => {});
+      undoStack.clear();
+      window.history.replaceState({}, '', window.location.pathname);
+      set({
+        user: null,
+        boards: [],
+        boardId: null,
+        boardTitle: SAMPLE_BOARD_TITLE,
+        isGuestPreview: true,
+        guestDirty: false,
+        items: getGuestSampleBoard(),
+        members: [],
+        presence: [],
+        ephemeralTransforms: {},
+        selectedId: null,
+        editingId: null,
+        canUndo: false,
+        canRedo: false,
+        openPopover: 'none',
+        shareOpen: false,
+        exportOpen: false,
+        saveStatus: 'guest',
+      });
+    },
+
+    dismissRevokedNotice: async () => {
+      set({ revokedReason: null });
+      const { boards } = await api.listBoards().catch(() => ({ boards: [] }));
+      set({ boards });
+      if (boards[0]) {
+        await get().loadBoard(boards[0].id);
+      } else if (get().user) {
+        await get().createNewBoard(SAMPLE_BOARD_TITLE, true);
+      }
+    },
+
+    setSelectedId: (id) => set({ selectedId: id }),
+    setEditingId: (id) => {
+      set({ editingId: id });
+      wsClient?.send({ type: 'activity', itemId: id, mode: id ? 'editing' : null });
+    },
+    setActiveTool: (tool) => set({ activeTool: tool, openPopover: 'none' }),
+    setDrawSettings: (patch) => set((state) => ({ drawSettings: { ...state.drawSettings, ...patch } })),
+    setOpenPopover: (openPopover) => set({ openPopover }),
+    setShareOpen: (shareOpen) => set({ shareOpen, openPopover: 'none' }),
+    setExportOpen: (exportOpen) => set({ exportOpen, openPopover: 'none' }),
+    setMembers: (members) => set({ members }),
+
+    showToast: (text, tone = 'info') => {
+      if (toastTimer !== null) window.clearTimeout(toastTimer);
+      const id = nanoid(6);
+      set({ toast: { id, text, tone } });
+      toastTimer = window.setTimeout(() => {
+        if (get().toast?.id === id) set({ toast: null });
+      }, 3800);
+    },
+    clearToast: () => set({ toast: null }),
+
+    getNextZIndex: () => {
+      const sorted = sortByZIndex(get().items);
+      const last = sorted.length > 0 ? sorted[sorted.length - 1].zIndex : null;
+      return generateKeyBetween(last, null);
+    },
+
+    getNextNoteColor: () => {
+      const color = NOTE_COLOR_CYCLE[noteCycleIdx % NOTE_COLOR_CYCLE.length];
+      noteCycleIdx++;
+      return color;
+    },
+
+    addItem: (type, props, rect) => {
+      const state = get();
+      const now = Date.now();
+      const newItem: BoardItem = {
+        id: nanoid(12),
+        boardId: state.boardId ?? 'guest-board',
+        type,
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        rotation: rect.rotation ?? 0,
+        zIndex: state.getNextZIndex(),
+        version: 1,
+        updatedBy: state.user?.id ?? 'guest',
+        updatedAt: now,
+        deletedAt: null,
+        isSample: false,
+        props,
+      } as BoardItem;
+
+      undoStack.push({ kind: 'create', item: newItem });
+      set({
+        items: sortByZIndex([...state.items, newItem]),
+        selectedId: newItem.id,
+        canUndo: undoStack.canUndo(),
+        canRedo: undoStack.canRedo(),
+        guestDirty: state.isGuestPreview ? true : state.guestDirty,
+      });
+
+      if (!state.isGuestPreview && state.boardId) {
+        const input: CreateItemInput = {
+          id: newItem.id,
+          type: newItem.type,
+          x: newItem.x,
+          y: newItem.y,
+          width: newItem.width,
+          height: newItem.height,
+          rotation: newItem.rotation,
+          zIndex: newItem.zIndex,
+          props: newItem.props as unknown as Record<string, unknown>,
+        };
+        const reqId = nanoid(8);
+        if (wsClient?.send({ type: 'op_create', reqId, item: input })) {
+          pendingAcks.add(reqId);
+          set({ saveStatus: 'saving' });
+        } else {
+          set({ saveStatus: 'saving' });
+          void api
+            .createItemRest(state.boardId, input)
+            .then(() => set({ saveStatus: 'saved' }))
+            .catch(() => {
+              set({ saveStatus: 'error' });
+              get().showToast('Could not save new piece.', 'error');
+            });
+        }
+      }
+
+      return newItem;
+    },
+
+    updateItemLocal: (itemId, patch) => {
+      set((state) => ({
+        items: applyLocalPatch(state.items, itemId, patch),
+      }));
+    },
+
+    commitItemUpdate: (itemId, before, after, recordUndo = true) => {
+      if (recordUndo) {
+        undoStack.push({ kind: 'update', itemId, before, after });
+        set({ canUndo: undoStack.canUndo(), canRedo: undoStack.canRedo() });
+      }
+      execPatchNoHistory(itemId, after);
+    },
+
+    deleteItem: (itemId) => {
+      const target = get().items.find((i) => i.id === itemId);
+      if (!target) return;
+      undoStack.push({ kind: 'delete', item: target });
+      set({ canUndo: undoStack.canUndo(), canRedo: undoStack.canRedo() });
+      execDeleteNoHistory(itemId);
+    },
+
+    duplicateItem: (itemId) => {
+      const target = get().items.find((i) => i.id === itemId);
+      if (!target) return;
+      get().addItem(
+        target.type,
+        structuredClone(target.props),
+        {
+          x: target.x + 28,
+          y: target.y + 28,
+          width: target.width,
+          height: target.height,
+          rotation: target.rotation + 1.5,
+        },
+      );
+    },
+
+    reorderItem: (itemId, direction) => {
+      const sorted = sortByZIndex(get().items);
+      const idx = sorted.findIndex((i) => i.id === itemId);
+      if (idx === -1 || sorted.length < 2) return;
+      const target = sorted[idx];
+      let nextZ = target.zIndex;
+
+      if (direction === 'front') {
+        if (idx === sorted.length - 1) return;
+        nextZ = generateKeyBetween(sorted[sorted.length - 1].zIndex, null);
+      } else if (direction === 'back') {
+        if (idx === 0) return;
+        nextZ = generateKeyBetween(null, sorted[0].zIndex);
+      } else if (direction === 'forward') {
+        if (idx === sorted.length - 1) return;
+        const after = sorted[idx + 1].zIndex;
+        const afterNext = sorted[idx + 2]?.zIndex ?? null;
+        nextZ = generateKeyBetween(after, afterNext);
+      } else if (direction === 'backward') {
+        if (idx === 0) return;
+        const before = sorted[idx - 1].zIndex;
+        const beforePrev = sorted[idx - 2]?.zIndex ?? null;
+        nextZ = generateKeyBetween(beforePrev, before);
+      }
+
+      if (nextZ !== target.zIndex) {
+        get().commitItemUpdate(itemId, { zIndex: target.zIndex }, { zIndex: nextZ }, true);
+      }
+    },
+
+    undo: () => {
+      const entry = undoStack.popUndo();
+      if (!entry) return;
+      set({ canUndo: undoStack.canUndo(), canRedo: undoStack.canRedo() });
+      if (entry.kind === 'create') {
+        execDeleteNoHistory(entry.item.id);
+      } else if (entry.kind === 'delete') {
+        execRestoreNoHistory(entry.item);
+      } else if (entry.kind === 'update') {
+        execPatchNoHistory(entry.itemId, entry.before);
+      }
+    },
+
+    redo: () => {
+      const entry = undoStack.popRedo();
+      if (!entry) return;
+      set({ canUndo: undoStack.canUndo(), canRedo: undoStack.canRedo() });
+      if (entry.kind === 'create') {
+        execRestoreNoHistory(entry.item);
+      } else if (entry.kind === 'delete') {
+        execDeleteNoHistory(entry.item.id);
+      } else if (entry.kind === 'update') {
+        execPatchNoHistory(entry.itemId, entry.after);
+      }
+    },
+
+    broadcastCursor: (x, y) => wsClient?.sendCursor(x, y),
+    broadcastActivity: (itemId, mode) => wsClient?.send({ type: 'activity', itemId, mode }),
+    broadcastEphemeralTransform: (itemId, t) => wsClient?.sendEphemeralTransform({ itemId, ...t }),
+
+    addDoodlePreset: (kind, center, color = '#6A5488') => {
+      const sizeMap: Record<DoodleKind, { w: number; h: number; fill?: string }> = {
+        heart: { w: 68, h: 68, fill: '#F1D2D3' },
+        star: { w: 68, h: 68, fill: '#F8EBB8' },
+        sparkle: { w: 68, h: 68 },
+        arrow: { w: 96, h: 58 },
+        underline: { w: 140, h: 32 },
+        freeform: { w: 120, h: 80 },
+      };
+      const spec = sizeMap[kind];
+      return get().addItem(
+        'doodle',
+        {
+          kind,
+          strokeColor: color,
+          strokeWidth: 2.5,
+          fillColor: spec.fill,
+          seed: Math.floor(Math.random() * 100000),
+        },
+        {
+          x: center.x - spec.w / 2,
+          y: center.y - spec.h / 2,
+          width: spec.w,
+          height: spec.h,
+          rotation: Math.round((Math.random() - 0.5) * 14),
+        },
+      );
+    },
+
+    getClaimableItems: () =>
+      get().items.map((item) => ({
+        type: item.type,
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+        rotation: item.rotation,
+        zIndex: item.zIndex,
+        props: item.props as unknown as Record<string, unknown>,
+        isSample: item.isSample,
+      })),
+  };
+});

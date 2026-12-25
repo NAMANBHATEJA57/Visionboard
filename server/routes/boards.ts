@@ -1,0 +1,248 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { eq } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { getCurrentUser } from '../auth/session.js';
+import type { AppDatabase } from '../db/index.js';
+import { assets, boards } from '../db/schema.js';
+import type { ServerConfig } from '../env.js';
+import {
+  clearSampleItems,
+  createBoard,
+  createBoardItem,
+  getActiveBoardItems,
+  getBoardRole,
+  getBoardWithItems,
+  listBoardsForUser,
+  patchBoardItem,
+  softDeleteBoardItem,
+  updateBoardMeta,
+} from '../services/boardService.js';
+import type { CollaborationHub } from '../ws/hub.js';
+import { createItemInputSchema, itemPatchSchema } from '../../shared/types.js';
+
+const createBoardSchema = z.object({
+  title: z.string().trim().min(1).max(80).optional(),
+  withSample: z.boolean().optional(),
+  initialItems: z.array(createItemInputSchema).max(200).optional(),
+});
+
+const patchBoardSchema = z.object({
+  title: z.string().trim().min(1).max(80).optional(),
+  backgroundStyle: z.enum(['dotted', 'plain']).optional(),
+});
+
+export function registerBoardRoutes(
+  app: FastifyInstance,
+  db: AppDatabase,
+  config: ServerConfig,
+  hub: CollaborationHub,
+): void {
+  app.get('/api/boards', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    return { boards: listBoardsForUser(db, user.id) };
+  });
+
+  app.post('/api/boards', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+
+    const parsed = createBoardSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 'VALIDATION_ERROR', message: 'Invalid board details.' });
+    }
+
+    const result = createBoard(db, user.id, {
+      title: parsed.data.title ?? 'Untitled board',
+      withSample: parsed.data.withSample ?? false,
+      initialItems: parsed.data.initialItems,
+    });
+    return reply.status(201).send(result);
+  });
+
+  app.get<{ Params: { boardId: string } }>('/api/boards/:boardId', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+
+    const data = getBoardWithItems(db, req.params.boardId, user.id);
+    if (!data) {
+      // Return 404 (not 403) so board existence is never leaked to unauthorized users
+      return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    }
+    return data;
+  });
+
+  app.patch<{ Params: { boardId: string } }>('/api/boards/:boardId', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+
+    const role = getBoardRole(db, req.params.boardId, user.id);
+    if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+
+    const parsed = patchBoardSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 'VALIDATION_ERROR', message: 'Invalid board update.' });
+    }
+
+    const updated = updateBoardMeta(db, req.params.boardId, parsed.data);
+    if (!updated) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+
+    hub.broadcast(req.params.boardId, {
+      type: 'board_meta',
+      seq: updated.seq,
+      title: updated.title,
+      backgroundStyle: updated.backgroundStyle,
+    });
+    return updated;
+  });
+
+  app.post<{ Params: { boardId: string } }>('/api/boards/:boardId/duplicate', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+
+    const source = getBoardWithItems(db, req.params.boardId, user.id);
+    if (!source) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+
+    const result = createBoard(db, user.id, {
+      title: `${source.board.title} (Copy)`.slice(0, 80),
+      initialItems: source.items.map((item) => ({
+        type: item.type,
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+        rotation: item.rotation,
+        zIndex: item.zIndex,
+        props: item.props as unknown as Record<string, unknown>,
+        isSample: item.isSample,
+      })),
+    });
+    return reply.status(201).send(result);
+  });
+
+  app.delete<{ Params: { boardId: string } }>('/api/boards/:boardId', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+
+    const role = getBoardRole(db, req.params.boardId, user.id);
+    if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    if (role !== 'owner') {
+      return reply.status(403).send({ code: 'FORBIDDEN', message: 'Only the owner can delete a board.' });
+    }
+
+    // Remove uploaded files tied to this board
+    const boardAssets = db
+      .select({ storageKey: assets.storageKey })
+      .from(assets)
+      .where(eq(assets.boardId, req.params.boardId))
+      .all();
+    for (const a of boardAssets) {
+      const fullPath = path.join(config.uploadsDir, path.basename(a.storageKey));
+      if (fs.existsSync(fullPath)) {
+        try {
+          fs.unlinkSync(fullPath);
+        } catch {
+          // ignore cleanup failures
+        }
+      }
+    }
+
+    hub.evictBoardAll(req.params.boardId, 'This board was deleted by its owner.');
+    db.delete(boards).where(eq(boards.id, req.params.boardId)).run();
+    return { ok: true };
+  });
+
+  app.post<{ Params: { boardId: string } }>('/api/boards/:boardId/clear-samples', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+
+    const role = getBoardRole(db, req.params.boardId, user.id);
+    if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+
+    const cleared = clearSampleItems(db, req.params.boardId, user.id);
+    if (!cleared) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+
+    if (cleared.deletedIds.length > 0) {
+      hub.broadcast(req.params.boardId, {
+        type: 'samples_cleared',
+        seq: cleared.seq,
+        deletedIds: cleared.deletedIds,
+      });
+    }
+    return cleared;
+  });
+
+  // REST item endpoints (backup / non-WS / tests)
+  app.get<{ Params: { boardId: string } }>('/api/boards/:boardId/items', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    if (!getBoardRole(db, req.params.boardId, user.id)) {
+      return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    }
+    return { items: getActiveBoardItems(db, req.params.boardId) };
+  });
+
+  app.post<{ Params: { boardId: string } }>('/api/boards/:boardId/items', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+    if (!getBoardRole(db, req.params.boardId, user.id)) {
+      return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    }
+    const parsed = createItemInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 'VALIDATION_ERROR', message: 'Invalid board item.' });
+    }
+    const result = createBoardItem(db, req.params.boardId, user.id, parsed.data);
+    hub.broadcast(req.params.boardId, {
+      type: 'item_created',
+      seq: result.seq,
+      item: result.item,
+    });
+    return reply.status(201).send(result);
+  });
+
+  app.patch<{ Params: { boardId: string; itemId: string } }>(
+    '/api/boards/:boardId/items/:itemId',
+    async (req, reply) => {
+      const user = getCurrentUser(db, config, req);
+      if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+      if (!getBoardRole(db, req.params.boardId, user.id)) {
+        return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      }
+      const parsed = itemPatchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.status(400).send({ code: 'VALIDATION_ERROR', message: 'Invalid item patch.' });
+      }
+      const result = patchBoardItem(db, req.params.boardId, user.id, req.params.itemId, parsed.data);
+      if (!result) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Item not found.' });
+      hub.broadcast(req.params.boardId, {
+        type: 'item_updated',
+        seq: result.seq,
+        item: result.item,
+      });
+      return result;
+    },
+  );
+
+  app.delete<{ Params: { boardId: string; itemId: string } }>(
+    '/api/boards/:boardId/items/:itemId',
+    async (req, reply) => {
+      const user = getCurrentUser(db, config, req);
+      if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+      if (!getBoardRole(db, req.params.boardId, user.id)) {
+        return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+      }
+      const result = softDeleteBoardItem(db, req.params.boardId, user.id, req.params.itemId);
+      if (!result) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Item not found.' });
+      hub.broadcast(req.params.boardId, {
+        type: 'item_deleted',
+        seq: result.seq,
+        itemId: req.params.itemId,
+        deletedAt: result.deletedAt,
+      });
+      return result;
+    },
+  );
+}

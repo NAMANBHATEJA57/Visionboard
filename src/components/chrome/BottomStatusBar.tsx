@@ -1,0 +1,203 @@
+import {
+  ArrowClockwise,
+  ArrowCounterClockwise,
+  CheckCircle,
+  CloudSlash,
+  CornersOut,
+  Minus,
+  Plus,
+  Sparkle,
+  WarningCircle,
+} from '@phosphor-icons/react';
+import { useBoardStore } from '@/store/useBoardStore';
+
+interface BottomStatusBarProps {
+  zoom: number;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onResetZoom: () => void;
+  onFitBoard: () => void;
+}
+
+export function BottomStatusBar({
+  zoom,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
+  onFitBoard,
+}: BottomStatusBarProps) {
+  const canUndo = useBoardStore((s) => s.canUndo);
+  const canRedo = useBoardStore((s) => s.canRedo);
+  const saveStatus = useBoardStore((s) => s.saveStatus);
+  const undo = useBoardStore((s) => s.undo);
+  const redo = useBoardStore((s) => s.redo);
+
+  const statusMeta = {
+    saved: {
+      label: 'Saved',
+      icon: <CheckCircle size={15} weight="fill" aria-hidden="true" />,
+      color: 'var(--color-saved)',
+    },
+    saving: {
+      label: 'Saving…',
+      icon: <ArrowClockwise size={15} weight="bold" aria-hidden="true" className="animate-spin" />,
+      color: 'var(--color-saving)',
+    },
+    offline: {
+      label: 'Offline',
+      icon: <CloudSlash size={15} weight="fill" aria-hidden="true" />,
+      color: 'var(--color-offline)',
+    },
+    error: {
+      label: 'Save error',
+      icon: <WarningCircle size={15} weight="fill" aria-hidden="true" />,
+      color: 'var(--color-error)',
+    },
+    guest: {
+      label: 'Sample mode',
+      icon: <Sparkle size={14} weight="fill" aria-hidden="true" />,
+      color: 'var(--color-accent-lavender)',
+    },
+  }[saveStatus];
+
+  const pct = `${Math.round(zoom * 100)}%`;
+
+  return (
+    <>
+      {/* Desktop bottom-left floating bar */}
+      <div
+        className="fixed bottom-4 left-4 hidden items-center gap-2 md:flex"
+        style={{ zIndex: 'var(--z-chrome)' }}
+      >
+        {/* Undo / Redo */}
+        <div className="floating-panel flex h-10 items-center gap-0.5 rounded-full p-1">
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={undo}
+            aria-label="Undo"
+            title="Undo (Ctrl/Cmd+Z)"
+            className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-black/5 disabled:opacity-35"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <ArrowCounterClockwise size={17} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={redo}
+            aria-label="Redo"
+            title="Redo (Ctrl/Cmd+Shift+Z)"
+            className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-black/5 disabled:opacity-35"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <ArrowClockwise size={17} aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Zoom controls */}
+        <div className="floating-panel flex h-10 items-center gap-0.5 rounded-full p-1">
+          <button
+            type="button"
+            onClick={onZoomOut}
+            aria-label="Zoom out"
+            className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-black/5"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <Minus size={15} weight="bold" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onResetZoom}
+            aria-label={`Reset zoom, currently ${pct}`}
+            className="h-8 min-w-[52px] rounded-full px-1.5 text-xs font-semibold tabular-nums transition-colors hover:bg-black/5"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            {pct}
+          </button>
+          <button
+            type="button"
+            onClick={onZoomIn}
+            aria-label="Zoom in"
+            className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-black/5"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <Plus size={15} weight="bold" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onFitBoard}
+            aria-label="Fit collage to screen"
+            title="Fit board"
+            className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-black/5"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <CornersOut size={15} aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Single atomic live region for autosave status */}
+        <div
+          className="floating-panel flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap"
+          style={{ color: statusMeta.color }}
+        >
+          {statusMeta.icon}
+          <span role="status" aria-atomic="true">
+            {statusMeta.label}
+          </span>
+        </div>
+      </div>
+
+      {/* Mobile compact secondary strip under top pills */}
+      <div
+        className="fixed top-[62px] left-3 right-3 flex items-center justify-between gap-2 md:hidden"
+        style={{ zIndex: 'var(--z-chrome)', pointerEvents: 'none' }}
+      >
+        <div className="floating-panel pointer-events-auto flex h-9 items-center gap-0.5 rounded-full p-0.5">
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={undo}
+            aria-label="Undo"
+            className="flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-35"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <ArrowCounterClockwise size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={redo}
+            aria-label="Redo"
+            className="flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-35"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <ArrowClockwise size={16} aria-hidden="true" />
+          </button>
+          <span
+            aria-hidden="true"
+            className="mx-0.5 h-4 w-px"
+            style={{ backgroundColor: 'var(--color-border)' }}
+          />
+          <button
+            type="button"
+            onClick={onFitBoard}
+            aria-label="Fit collage to screen"
+            className="flex h-8 w-8 items-center justify-center rounded-full"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <CornersOut size={16} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div
+          className="floating-panel pointer-events-auto flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold whitespace-nowrap"
+          style={{ color: statusMeta.color }}
+        >
+          {statusMeta.icon}
+          <span>{statusMeta.label}</span>
+        </div>
+      </div>
+    </>
+  );
+}

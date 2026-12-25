@@ -1,0 +1,441 @@
+import { useRef } from 'react';
+import { ArrowsClockwise } from '@phosphor-icons/react';
+import { computeAngleDeg, resizeRotatedRect, type ViewportState } from '@shared/geometry';
+import type { BoardItem, CollaboratorPresence, ItemPatch } from '@shared/types';
+import { useBoardStore } from '@/store/useBoardStore';
+import { CutoutTitle } from './pieces/CutoutTitle';
+import { DoodlePiece } from './pieces/DoodlePiece';
+import { ImagePiece } from './pieces/ImagePiece';
+import { NotePiece } from './pieces/NotePiece';
+import { TextPiece } from './pieces/TextPiece';
+
+interface BoardItemViewProps {
+  item: BoardItem;
+  isSelected: boolean;
+  isEditing: boolean;
+  viewport: ViewportState;
+  collaboratorActivity?: CollaboratorPresence | null;
+  activeTool: 'select' | 'draw';
+}
+
+const HANDLES: Array<{ id: 'nw' | 'ne' | 'sw' | 'se'; className: string; cursor: string }> = [
+  { id: 'nw', className: '-top-1.5 -left-1.5', cursor: 'nwse-resize' },
+  { id: 'ne', className: '-top-1.5 -right-1.5', cursor: 'nesw-resize' },
+  { id: 'sw', className: '-bottom-1.5 -left-1.5', cursor: 'nesw-resize' },
+  { id: 'se', className: '-bottom-1.5 -right-1.5', cursor: 'nwse-resize' },
+];
+
+export function BoardItemView({
+  item,
+  isSelected,
+  isEditing,
+  viewport,
+  collaboratorActivity,
+  activeTool,
+}: BoardItemViewProps) {
+  const setSelectedId = useBoardStore((s) => s.setSelectedId);
+  const setEditingId = useBoardStore((s) => s.setEditingId);
+  const updateItemLocal = useBoardStore((s) => s.updateItemLocal);
+  const commitItemUpdate = useBoardStore((s) => s.commitItemUpdate);
+  const broadcastActivity = useBoardStore((s) => s.broadcastActivity);
+  const broadcastEphemeralTransform = useBoardStore((s) => s.broadcastEphemeralTransform);
+  const ephemeral = useBoardStore((s) => s.ephemeralTransforms[item.id]);
+
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const dragActiveRef = useRef(false);
+  const lastTapRef = useRef<number>(0);
+
+  const renderRect = ephemeral && !dragActiveRef.current ? ephemeral : item;
+
+  const isEditablePiece =
+    item.type === 'note' ||
+    item.type === 'text' ||
+    item.type === 'title_cutout' ||
+    (item.type === 'image' && item.props.frameStyle === 'polaroid');
+
+  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activeTool === 'draw' || isEditing || e.button !== 0) return;
+    e.stopPropagation();
+
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const orig = { x: item.x, y: item.y, width: item.width, height: item.height, rotation: item.rotation };
+    let moved = false;
+    let captured = false;
+
+    const targetEl = e.currentTarget;
+    const pointerId = e.pointerId;
+    const wasAlreadySelected = isSelected;
+    setSelectedId(item.id);
+
+    const onMove = (ev: PointerEvent) => {
+      const dxScreen = ev.clientX - startClientX;
+      const dyScreen = ev.clientY - startClientY;
+      // 4px movement threshold prevents accidental nudges and keeps dblclick/double-tap crisp
+      if (!moved && Math.hypot(dxScreen, dyScreen) < 4) return;
+      if (!moved) {
+        moved = true;
+        dragActiveRef.current = true;
+        try {
+          targetEl.setPointerCapture(pointerId);
+          captured = true;
+        } catch {
+          // ignore
+        }
+        broadcastActivity(item.id, 'dragging');
+      }
+      const nextX = orig.x + dxScreen / viewport.zoom;
+      const nextY = orig.y + dyScreen / viewport.zoom;
+      updateItemLocal(item.id, { x: nextX, y: nextY });
+      broadcastEphemeralTransform(item.id, {
+        x: nextX,
+        y: nextY,
+        width: orig.width,
+        height: orig.height,
+        rotation: orig.rotation,
+      });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (captured) {
+        try {
+          targetEl.releasePointerCapture(ev.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+
+      if (moved) {
+        dragActiveRef.current = false;
+        broadcastActivity(null, null);
+        const latest = useBoardStore.getState().items.find((i) => i.id === item.id);
+        if (latest) {
+          commitItemUpdate(
+            item.id,
+            { x: orig.x, y: orig.y },
+            { x: Math.round(latest.x), y: Math.round(latest.y) },
+            true,
+          );
+        }
+      } else if (isEditablePiece) {
+        if (wasAlreadySelected) {
+          setEditingId(item.id);
+        } else if (ev.pointerType === 'touch') {
+          // Reliable double-tap inline editing on touch screens where dblclick is suppressed
+          const now = performance.now();
+          if (now - lastTapRef.current < 320) {
+            lastTapRef.current = 0;
+            setEditingId(item.id);
+          } else {
+            lastTapRef.current = now;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startResize = (handle: 'nw' | 'ne' | 'sw' | 'se', e: React.PointerEvent) => {
+    e.stopPropagation();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const orig = {
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      rotation: item.rotation,
+    };
+    const lockAspect = item.type === 'image' && !e.shiftKey;
+    dragActiveRef.current = true;
+    broadcastActivity(item.id, 'dragging');
+
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+
+    const onMove = (ev: PointerEvent) => {
+      const worldDx = (ev.clientX - startClientX) / viewport.zoom;
+      const worldDy = (ev.clientY - startClientY) / viewport.zoom;
+      const next = resizeRotatedRect(orig, handle, worldDx, worldDy, lockAspect, item.type === 'doodle' ? 32 : 56);
+      updateItemLocal(item.id, next);
+      broadcastEphemeralTransform(item.id, { ...next, rotation: orig.rotation });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      try {
+        el.releasePointerCapture(ev.pointerId);
+      } catch {
+        // ignore
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      dragActiveRef.current = false;
+      broadcastActivity(null, null);
+
+      const latest = useBoardStore.getState().items.find((i) => i.id === item.id);
+      if (latest) {
+        commitItemUpdate(
+          item.id,
+          { x: orig.x, y: orig.y, width: orig.width, height: orig.height },
+          {
+            x: Math.round(latest.x),
+            y: Math.round(latest.y),
+            width: Math.round(latest.width),
+            height: Math.round(latest.height),
+          },
+          true,
+        );
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startRotate = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const origRotation = item.rotation;
+    const startAngle = computeAngleDeg(cx, cy, e.clientX, e.clientY);
+
+    dragActiveRef.current = true;
+    broadcastActivity(item.id, 'dragging');
+
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+
+    const onMove = (ev: PointerEvent) => {
+      let nextRot = origRotation + (computeAngleDeg(cx, cy, ev.clientX, ev.clientY) - startAngle);
+      if (ev.shiftKey) {
+        nextRot = Math.round(nextRot / 15) * 15;
+      } else if (Math.abs(nextRot % 90) < 3) {
+        nextRot = Math.round(nextRot / 90) * 90;
+      }
+      updateItemLocal(item.id, { rotation: nextRot });
+      broadcastEphemeralTransform(item.id, {
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+        rotation: nextRot,
+      });
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      try {
+        el.releasePointerCapture(ev.pointerId);
+      } catch {
+        // ignore
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      dragActiveRef.current = false;
+      broadcastActivity(null, null);
+
+      const latest = useBoardStore.getState().items.find((i) => i.id === item.id);
+      if (latest && latest.rotation !== origRotation) {
+        commitItemUpdate(
+          item.id,
+          { rotation: origRotation },
+          { rotation: Number(latest.rotation.toFixed(1)) },
+          true,
+        );
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const commitPropsPatch = (nextProps: Record<string, unknown>, prevProps: Record<string, unknown>) => {
+    const before: ItemPatch = { props: prevProps };
+    const after: ItemPatch = { props: nextProps };
+    commitItemUpdate(item.id, before, after, true);
+    setEditingId(null);
+  };
+
+  const labelByType: Record<BoardItem['type'], string> = {
+    image: item.type === 'image' ? item.props.caption || item.props.alt || 'Photo' : 'Photo',
+    note: item.type === 'note' ? `Note: ${item.props.text.slice(0, 40)}` : 'Note',
+    text: item.type === 'text' ? `Text: ${item.props.text.slice(0, 40)}` : 'Text',
+    doodle: item.type === 'doodle' ? `${item.props.kind} doodle` : 'Doodle',
+    title_cutout: item.type === 'title_cutout' ? item.props.text : 'Cutout title',
+  };
+
+  return (
+    <div
+      ref={wrapperRef}
+      data-board-item={item.id}
+      tabIndex={activeTool === 'select' ? 0 : -1}
+      role="group"
+      aria-label={labelByType[item.type]}
+      aria-selected={isSelected}
+      onFocus={() => {
+        if (activeTool === 'select' && !isSelected) setSelectedId(item.id);
+      }}
+      onPointerDown={startDrag}
+      className={`absolute outline-none ${isEditing ? 'select-text' : 'select-none'}`}
+      style={{
+        left: 0,
+        top: 0,
+        width: `${renderRect.width}px`,
+        height: `${renderRect.height}px`,
+        transform: `translate3d(${renderRect.x}px, ${renderRect.y}px, 0) rotate(${renderRect.rotation}deg)`,
+        transformOrigin: 'center center',
+        cursor: activeTool === 'draw' ? 'crosshair' : isEditing ? 'text' : 'grab',
+        pointerEvents: activeTool === 'draw' ? 'none' : 'auto',
+        touchAction: isEditing ? 'auto' : 'none',
+      }}
+    >
+      {/* Piece content */}
+      {item.type === 'image' && (
+        <ImagePiece
+          itemId={item.id}
+          props={item.props}
+          width={renderRect.width}
+          height={renderRect.height}
+          isDragging={dragActiveRef.current}
+          isEditing={isEditing}
+          onStartEdit={() => setEditingId(item.id)}
+          onCommitCaption={(caption) => {
+            if (caption !== item.props.caption) {
+              commitPropsPatch({ caption }, { caption: item.props.caption });
+            } else {
+              setEditingId(null);
+            }
+          }}
+        />
+      )}
+      {item.type === 'note' && (
+        <NotePiece
+          props={item.props}
+          isDragging={dragActiveRef.current}
+          isEditing={isEditing}
+          onStartEdit={() => setEditingId(item.id)}
+          onCommitText={(text) => {
+            if (text !== item.props.text) {
+              commitPropsPatch({ text }, { text: item.props.text });
+            } else {
+              setEditingId(null);
+            }
+          }}
+        />
+      )}
+      {item.type === 'text' && (
+        <TextPiece
+          props={item.props}
+          isEditing={isEditing}
+          onStartEdit={() => setEditingId(item.id)}
+          onCommitText={(text) => {
+            if (text !== item.props.text) {
+              commitPropsPatch({ text }, { text: item.props.text });
+            } else {
+              setEditingId(null);
+            }
+          }}
+        />
+      )}
+      {item.type === 'doodle' && <DoodlePiece props={item.props} />}
+      {item.type === 'title_cutout' && (
+        <div className="flex h-full w-full items-center justify-center">
+          <CutoutTitle
+            text={item.props.text}
+            seed={item.props.seed}
+            size="lg"
+            isEditing={isEditing}
+            onStartEdit={() => setEditingId(item.id)}
+            onCommitText={(text) => {
+              if (text !== item.props.text) {
+                commitPropsPatch({ text }, { text: item.props.text });
+              } else {
+                setEditingId(null);
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {/* Collaborator live activity halo */}
+      {collaboratorActivity && (
+        <div
+          data-export-ignore="true"
+          className="pointer-events-none absolute -inset-1.5 rounded-md"
+          style={{
+            border: `2px solid ${collaboratorActivity.avatarColor}`,
+          }}
+        >
+          <span
+            className="absolute -top-6 left-0 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-white shadow-sm"
+            style={{ backgroundColor: collaboratorActivity.avatarColor }}
+          >
+            {collaboratorActivity.displayName}
+            {collaboratorActivity.activeMode === 'editing' ? ' · editing' : ''}
+          </span>
+        </div>
+      )}
+
+      {/* Understated selection bounding box + resize & rotate handles */}
+      {isSelected && (
+        <div
+          data-export-ignore="true"
+          className="pointer-events-none absolute -inset-[5px] rounded-[4px]"
+          style={{
+            border: '1.5px solid var(--color-selection)',
+            boxShadow: '0 0 0 1px rgba(255,253,249,0.65)',
+          }}
+        >
+          {!isEditing &&
+            HANDLES.map((h) => (
+              <div
+                key={h.id}
+                role="presentation"
+                onPointerDown={(e) => startResize(h.id, e)}
+                className={`handle-hit-area pointer-events-auto absolute h-3 w-3 rounded-full bg-white ${h.className}`}
+                style={{
+                  border: '1.75px solid var(--color-selection)',
+                  boxShadow: '0 1px 3px rgba(46,42,38,0.18)',
+                  cursor: h.cursor,
+                }}
+              />
+            ))}
+
+          {/* Rotation stem & handle */}
+          {!isEditing && (
+            <div className="pointer-events-none absolute -bottom-9 left-1/2 flex -translate-x-1/2 flex-col items-center">
+              <div
+                className="h-3.5 w-[1.5px]"
+                style={{ backgroundColor: 'var(--color-selection)' }}
+              />
+              <button
+                type="button"
+                aria-label="Drag to rotate piece"
+                onPointerDown={startRotate}
+                className="handle-hit-area relative pointer-events-auto flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-sm"
+                style={{
+                  border: '1.5px solid var(--color-selection)',
+                  color: 'var(--color-selection)',
+                  cursor: 'grab',
+                }}
+              >
+                <ArrowsClockwise size={12} weight="bold" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
