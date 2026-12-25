@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import Database from 'better-sqlite3';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -11,6 +12,21 @@ const PNG_1X1 = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
   'hex',
 );
+
+function buildLargeValidPng(paddingBytes: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const typeBuf = Buffer.from(type, 'ascii');
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(Buffer.concat([typeBuf, data])) >>> 0, 0);
+    return Buffer.concat([len, typeBuf, data, crc]);
+  };
+  // Insert ancillary tEXt chunk before IEND so the PNG stays 100% valid while base64 exceeds 2048 chars
+  const iendStart = PNG_1X1.length - 12;
+  const textPayload = Buffer.concat([Buffer.from('Comment\0'), Buffer.alloc(paddingBytes, 0x61)]);
+  return Buffer.concat([PNG_1X1.subarray(0, iendStart), chunk('tEXt', textPayload), PNG_1X1.subarray(iendStart)]);
+}
 
 function extractCookie(setCookie: string | string[] | undefined): string {
   if (!setCookie) return '';
@@ -401,5 +417,94 @@ describe('Vision Board 2027 roadmap features', () => {
     } finally {
       fs.rmSync(migDir, { recursive: true, force: true });
     }
+  });
+
+  it('converts guest data:image/* claimItems (>2048 chars) into real private assets on signup and formats Zod errors cleanly', async () => {
+    const bigPng = buildLargeValidPng(2400);
+    const dataUrl = `data:image/png;base64,${bigPng.toString('base64')}`;
+    expect(dataUrl.length).toBeGreaterThan(2048);
+
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'guestclaim@example.com',
+        password: 'password123',
+        displayName: 'Guest Claim',
+        claimTitle: 'My Sample Board',
+        claimItems: [
+          {
+            type: 'image',
+            x: 40,
+            y: 40,
+            width: 240,
+            height: 240,
+            rotation: -2,
+            zIndex: 'a0',
+            props: {
+              src: dataUrl,
+              frameStyle: 'polaroid',
+              caption: 'Uploaded in sample mode',
+              captionFont: 'hand',
+              tape: 'top',
+              tapeColor: 'butter',
+              alt: 'Guest photo',
+              naturalWidth: 1,
+              naturalHeight: 1,
+            },
+          },
+        ],
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const cookie = extractCookie(regRes.headers.get('set-cookie') ?? undefined);
+    const regJson = (await regRes.json()) as { initialBoardId: string };
+
+    const boardRes = await fetch(`${baseUrl}/api/boards/${regJson.initialBoardId}`, {
+      headers: { Cookie: cookie },
+    });
+    expect(boardRes.status).toBe(200);
+    const boardJson = (await boardRes.json()) as {
+      items: Array<{ type: string; props: { src: string; assetId?: string } }>;
+    };
+    expect(boardJson.items.length).toBe(1);
+    expect(boardJson.items[0].props.src.startsWith('/api/assets/')).toBe(true);
+    expect(boardJson.items[0].props.assetId).toBeTruthy();
+
+    const assetRes = await fetch(`${baseUrl}${boardJson.items[0].props.src}`, {
+      headers: { Cookie: cookie },
+    });
+    expect(assetRes.status).toBe(200);
+    expect((await assetRes.arrayBuffer()).byteLength).toBe(bigPng.byteLength);
+
+    // Non-data oversized src returns a clean 400 VALIDATION_ERROR instead of a raw ZodError array
+    const badRes = await fetch(`${baseUrl}/api/boards/${regJson.initialBoardId}/items`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'image',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        rotation: 0,
+        zIndex: 'z0',
+        props: {
+          src: `https://example.com/${'a'.repeat(2500)}.png`,
+          frameStyle: 'print',
+          caption: '',
+          captionFont: 'hand',
+          tape: 'none',
+          tapeColor: 'cream',
+          alt: 'Too long URL',
+          naturalWidth: 100,
+          naturalHeight: 100,
+        },
+      }),
+    });
+    expect(badRes.status).toBe(400);
+    const badJson = (await badRes.json()) as { code: string; message: string };
+    expect(badJson.code).toBe('VALIDATION_ERROR');
+    expect(badJson.message.startsWith('[')).toBe(false);
   });
 });

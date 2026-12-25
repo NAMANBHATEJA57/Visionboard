@@ -13,6 +13,7 @@ export function AuthModal() {
   const closeAuthModal = useBoardStore((s) => s.closeAuthModal);
   const handleAuthSuccess = useBoardStore((s) => s.handleAuthSuccess);
   const getClaimableItems = useBoardStore((s) => s.getClaimableItems);
+  const showToast = useBoardStore((s) => s.showToast);
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [displayName, setDisplayName] = useState('');
@@ -55,14 +56,67 @@ export function AuthModal() {
     try {
       if (mode === 'register') {
         const claim = guestDirty && keepSampleEdits ? getClaimableItems() : undefined;
+        // Split inline data:image/* photos out so register JSON stays tiny and photos upload as real files
+        const directItems = claim?.filter(
+          (item) =>
+            !(
+              item.type === 'image' &&
+              typeof item.props.src === 'string' &&
+              item.props.src.startsWith('data:image/')
+            ),
+        );
+        const dataImageItems =
+          claim?.filter(
+            (item) =>
+              item.type === 'image' &&
+              typeof item.props.src === 'string' &&
+              item.props.src.startsWith('data:image/'),
+          ) ?? [];
+
         const res = await api.register({
           email: email.trim(),
           password,
           displayName: displayName.trim(),
-          claimItems: claim,
+          claimItems: directItems,
           claimTitle: claim ? boardTitle : undefined,
         });
+
+        let failedUploads = 0;
+        for (const imgItem of dataImageItems) {
+          try {
+            const dataUrl = String(imgItem.props.src);
+            const blob = await fetch(dataUrl).then((r) => r.blob());
+            const ext = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
+            const file = new File([blob], `guest-image.${ext}`, { type: blob.type || 'image/png' });
+            const uploaded = await api.uploadAsset(res.initialBoardId, file);
+            await api.createItemRest(res.initialBoardId, {
+              ...imgItem,
+              props: {
+                ...imgItem.props,
+                src: uploaded.url,
+                assetId: uploaded.id,
+                naturalWidth:
+                  typeof imgItem.props.naturalWidth === 'number' && imgItem.props.naturalWidth > 0
+                    ? imgItem.props.naturalWidth
+                    : uploaded.width,
+                naturalHeight:
+                  typeof imgItem.props.naturalHeight === 'number' && imgItem.props.naturalHeight > 0
+                    ? imgItem.props.naturalHeight
+                    : uploaded.height,
+              },
+            });
+          } catch {
+            failedUploads++;
+          }
+        }
+
         await handleAuthSuccess(res.user, res.boards, res.initialBoardId);
+        if (failedUploads > 0) {
+          showToast(
+            `${failedUploads} sample photo${failedUploads > 1 ? 's' : ''} could not be uploaded.`,
+            'info',
+          );
+        }
       } else {
         const res = await api.login({ email: email.trim(), password });
         await handleAuthSuccess(res.user, res.boards);

@@ -5,6 +5,7 @@ import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { ZodError } from 'zod';
 import { isOriginAllowed } from './auth/session.js';
 import { initDatabase, type AppDatabase } from './db/index.js';
 import { loadConfig, type ServerConfig } from './env.js';
@@ -53,6 +54,24 @@ export async function buildApp(overrides?: Partial<ServerConfig>): Promise<AppIn
   });
 
   const hub = new CollaborationHub(db, config);
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof ZodError) {
+      const first = err.issues[0];
+      return reply.status(400).send({
+        code: 'VALIDATION_ERROR',
+        message: first
+          ? `Invalid ${first.path.join('.') || 'input'}: ${first.message}`
+          : 'Invalid request data.',
+      });
+    }
+    const fastifyErr = err as { statusCode?: number; code?: string; message?: string };
+    const status = fastifyErr.statusCode && fastifyErr.statusCode >= 400 ? fastifyErr.statusCode : 500;
+    return reply.status(status).send({
+      code: fastifyErr.code ?? (status === 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR'),
+      message: status >= 500 ? 'Something went wrong on the server.' : (fastifyErr.message ?? 'Request failed.'),
+    });
+  });
 
   app.get('/api/health', async () => ({ ok: true }));
   registerAuthRoutes(app, db, config);

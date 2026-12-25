@@ -19,9 +19,34 @@ import type { ServerConfig } from '../env.js';
 import {
   acceptPendingInvitesForEmail,
   createBoard,
+  createBoardItem,
   listBoardsForUser,
 } from '../services/boardService.js';
-import { createItemInputSchema } from '../../shared/types.js';
+import { validateRasterImageBuffer } from '../security/magicBytes.js';
+import { savePrivateAsset } from './assets.js';
+import {
+  createItemInputSchema,
+  validateItemProps,
+  type CreateItemInput,
+} from '../../shared/types.js';
+
+function isDataImageItem(item: CreateItemInput): boolean {
+  return (
+    item.type === 'image' &&
+    typeof item.props.src === 'string' &&
+    item.props.src.startsWith('data:image/')
+  );
+}
+
+function decodeBase64DataUrl(dataUrl: string): Buffer | null {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return null;
+  const header = dataUrl.slice(0, commaIdx).toLowerCase();
+  if (!header.startsWith('data:image/') || !header.includes(';base64')) return null;
+  const b64 = dataUrl.slice(commaIdx + 1);
+  if (!b64) return null;
+  return Buffer.from(b64, 'base64');
+}
 
 const registerSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address.').max(200),
@@ -72,6 +97,22 @@ export function registerAuthRoutes(
         });
       }
 
+      const claimItems = parsed.data.claimItems ?? [];
+      const directClaimItems = claimItems.filter((item) => !isDataImageItem(item));
+      const dataImageClaimItems = claimItems.filter((item) => isDataImageItem(item));
+
+      // Validate non-data claim items up front so bad payloads fail cleanly before creating user
+      for (const item of directClaimItems) {
+        try {
+          validateItemProps(item.type, item.props);
+        } catch {
+          return reply.status(400).send({
+            code: 'VALIDATION_ERROR',
+            message: 'One of your board items could not be saved. Please try again.',
+          });
+        }
+      }
+
       const userId = nanoid(14);
       const now = Date.now();
       const passwordHash = await hashPassword(parsed.data.password);
@@ -91,9 +132,46 @@ export function registerAuthRoutes(
       // Seed the user's first board (either preserving their signed-out sample edits or a fresh sample board)
       const firstBoard = createBoard(db, userId, {
         title: parsed.data.claimTitle || 'Quiet Year Mood',
-        withSample: !parsed.data.claimItems?.length,
-        initialItems: parsed.data.claimItems,
+        withSample: claimItems.length === 0,
+        initialItems: directClaimItems,
       });
+
+      // Convert any guest base64 data:image/* items into real verified private asset files on disk
+      for (const item of dataImageClaimItems) {
+        const rawSrc = String(item.props.src ?? '');
+        const buffer = decodeBase64DataUrl(rawSrc);
+        if (!buffer || buffer.length === 0 || buffer.length > config.maxUploadBytes) continue;
+        const detected = await validateRasterImageBuffer(buffer);
+        if (!detected) continue;
+        const saved = savePrivateAsset(db, config, {
+          ownerId: userId,
+          boardId: firstBoard.board.id,
+          buffer,
+          mime: detected.mime,
+          ext: detected.ext,
+          sourceType: 'upload',
+        });
+        try {
+          createBoardItem(db, firstBoard.board.id, userId, {
+            ...item,
+            props: {
+              ...item.props,
+              src: saved.url,
+              assetId: saved.id,
+              naturalWidth:
+                typeof item.props.naturalWidth === 'number' && item.props.naturalWidth > 0
+                  ? item.props.naturalWidth
+                  : saved.width,
+              naturalHeight:
+                typeof item.props.naturalHeight === 'number' && item.props.naturalHeight > 0
+                  ? item.props.naturalHeight
+                  : saved.height,
+            },
+          });
+        } catch {
+          // Skip malformed claimed image item so registration still completes cleanly
+        }
+      }
 
       // Automatically activate any pending invites addressed to this verified email
       acceptPendingInvitesForEmail(db, userId, email);
