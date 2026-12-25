@@ -309,5 +309,60 @@ describe('Auth, privacy isolation, uploads, invites, and live collaboration', ()
       body: JSON.stringify({ token: openToken }),
     });
     expect(retryAccept.status).toBe(404);
+
+    // 11. Duplicating a board clones private uploaded assets independently
+    await fetch(`${baseUrl}/api/boards/${aliceBoardId}/items`, {
+      method: 'POST',
+      headers: { Cookie: aliceCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'image',
+        x: 50,
+        y: 50,
+        width: 200,
+        height: 200,
+        rotation: 0,
+        zIndex: 'zzz',
+        props: {
+          src: uploadedAsset.url,
+          assetId: uploadedAsset.id,
+          frameStyle: 'print',
+          caption: '',
+          captionFont: 'hand',
+          tape: 'none',
+          tapeColor: 'cream',
+          alt: 'Uploaded test PNG',
+          naturalWidth: 1,
+          naturalHeight: 1,
+        },
+      }),
+    });
+
+    const dupRes = await fetch(`${baseUrl}/api/boards/${aliceBoardId}/duplicate`, {
+      method: 'POST',
+      headers: { Cookie: bobCookie },
+    });
+    expect(dupRes.status).toBe(201);
+    const dupJson = (await dupRes.json()) as {
+      board: { id: string };
+      items: Array<{ type: string; props: { assetId?: string; src?: string } }>;
+    };
+    const clonedImg = dupJson.items.find((i) => i.type === 'image' && i.props.assetId);
+    expect(clonedImg?.props.assetId).toBeTruthy();
+    expect(clonedImg?.props.assetId).not.toBe(uploadedAsset.id);
+
+    // Deleting Alice's original board must NOT break Bob's duplicated copy's image
+    expect(
+      (
+        await fetch(`${baseUrl}/api/boards/${aliceBoardId}`, {
+          method: 'DELETE',
+          headers: { Cookie: aliceCookie },
+        })
+      ).status,
+    ).toBe(200);
+    const clonedAssetRes = await fetch(`${baseUrl}${clonedImg!.props.src}`, {
+      headers: { Cookie: bobCookie },
+    });
+    expect(clonedAssetRes.status).toBe(200);
+    expect((await clonedAssetRes.arrayBuffer()).byteLength).toBe(PNG_1X1.byteLength);
   });
 });

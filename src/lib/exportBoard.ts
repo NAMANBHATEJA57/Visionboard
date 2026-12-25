@@ -129,9 +129,17 @@ export async function exportBoardToPng(opts: ExportOptions): Promise<ExportResul
       ),
     );
 
+    // Clamp pixelRatio so oversized boards don't exceed browser max canvas dimensions (e.g. Safari 4096px)
+    const maxCanvasSide = 4096;
+    const maxSafeRatio = Math.min(
+      opts.scale,
+      maxCanvasSide / Math.max(1, bounds.width, bounds.height),
+    );
+    const effectiveRatio = Math.max(0.5, Number(maxSafeRatio.toFixed(2)));
+
     const dataUrl = await toPng(stage, {
       cacheBust: false,
-      pixelRatio: opts.scale,
+      pixelRatio: effectiveRatio,
       width: Math.ceil(bounds.width),
       height: Math.ceil(bounds.height),
       backgroundColor: bgColor,

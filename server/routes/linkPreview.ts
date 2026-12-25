@@ -69,6 +69,7 @@ async function fetchRemoteImageSafe(
     try {
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
+        await response.body?.cancel().catch(() => {});
         if (!location) {
           return { ok: false, code: 'UNREACHABLE', message: 'The link redirected without a valid target.' };
         }
@@ -77,6 +78,7 @@ async function fetchRemoteImageSafe(
       }
 
       if (response.status === 401 || response.status === 403) {
+        await response.body?.cancel().catch(() => {});
         return {
           ok: false,
           code: 'HOTLINK_FORBIDDEN',
@@ -85,6 +87,7 @@ async function fetchRemoteImageSafe(
       }
 
       if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
         return {
           ok: false,
           code: 'UNREACHABLE',
@@ -94,6 +97,7 @@ async function fetchRemoteImageSafe(
 
       const contentLength = Number(response.headers.get('content-length') ?? 0);
       if (contentLength > maxBytes) {
+        await response.body?.cancel().catch(() => {});
         return {
           ok: false,
           code: 'TOO_LARGE',

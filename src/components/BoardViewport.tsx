@@ -34,6 +34,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
   const activeTool = useBoardStore((s) => s.activeTool);
   const drawSettings = useBoardStore((s) => s.drawSettings);
   const boardId = useBoardStore((s) => s.boardId);
+  const authLoading = useBoardStore((s) => s.authLoading);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
   const presence = useBoardStore((s) => s.presence);
   const selfClientId = useBoardStore((s) => s.selfClientId);
@@ -93,13 +94,20 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     updateViewport(fitBoundsToViewport(bounds, el.clientWidth, el.clientHeight, insets));
   }, [updateViewport]);
 
-  // Fit automatically when switching boards or first rendering sample collage
+  // Fit automatically only when switching to a board that already has items
+  // (wait for authLoading to finish so initial sample board always auto-fits,
+  // and avoid jumping the camera when creating the first item on a blank board)
   useEffect(() => {
+    if (authLoading) return;
     const key = isGuestPreview ? 'guest' : boardId;
-    if (!key || fittedBoardRef.current === key || items.length === 0) return;
+    if (!key || fittedBoardRef.current === key) return;
     fittedBoardRef.current = key;
-    fitBoard();
-  }, [boardId, isGuestPreview, items.length, fitBoard]);
+    if (items.length > 0) {
+      fitBoard();
+    } else {
+      updateViewport({ x: 0, y: 0, zoom: 1 });
+    }
+  }, [authLoading, boardId, isGuestPreview, items.length, fitBoard, updateViewport]);
 
   const zoomAtCenter = useCallback(
     (factor: number) => {

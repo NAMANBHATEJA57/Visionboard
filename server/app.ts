@@ -85,6 +85,7 @@ export async function buildApp(overrides?: Partial<ServerConfig>): Promise<AppIn
     config,
     close: async () => {
       hub.closeAll();
+      app.server.closeAllConnections?.();
       await app.close();
       sqlite.close();
     },

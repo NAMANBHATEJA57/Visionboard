@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid';
 import { create } from 'zustand';
 import { api, ApiError } from '@/lib/api';
-import { UndoStack, type UndoEntry } from '@/lib/undoStack';
+import { UndoStack } from '@/lib/undoStack';
 import { BoardWsClient, type WsConnectionState } from '@/lib/wsClient';
 import { buildSampleItems, SAMPLE_BOARD_TITLE } from '@shared/sampleBoard';
 import type {
@@ -358,20 +358,6 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     wsClient.connect();
   };
 
-  const applyUndoRedoEntry = (entry: UndoEntry, mode: 'undo' | 'redo') => {
-    const state = get();
-    set({
-      canUndo: undoStack.canUndo(),
-      canRedo: undoStack.canRedo(),
-    });
-
-    if (entry.kind === 'create') {
-      if (mode === 'undo') {
-        state.deleteItem(entry.item.id); // Wait — don't push onto undo stack again!
-      }
-    }
-  };
-
   const execDeleteNoHistory = (itemId: string) => {
     const state = get();
     set({
@@ -440,8 +426,6 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         });
     }
   };
-
-  void applyUndoRedoEntry;
 
   return {
     authLoading: true,
@@ -707,7 +691,12 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         set({ boards, pendingInviteToken: null });
         const params = new URLSearchParams(window.location.search);
         params.delete('invite');
-        window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+        const nextQuery = params.toString();
+        window.history.replaceState(
+          {},
+          '',
+          nextQuery ? `${window.location.pathname}?${nextQuery}` : window.location.pathname,
+        );
         await get().loadBoard(accepted.boardId);
         get().showToast(`Joined "${accepted.title}"`, 'success');
       } catch (err) {

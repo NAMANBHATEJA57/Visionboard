@@ -257,7 +257,7 @@ export const itemPatchSchema = z.object({
   height: z.number().finite().min(20).max(4000).optional(),
   rotation: z.number().finite().min(-3600).max(3600).optional(),
   zIndex: z.string().min(1).max(128).optional(),
-  props: z.record(z.unknown()).optional(),
+  props: z.record(z.string(), z.unknown()).optional(),
   deletedAt: z.number().finite().nullable().optional(),
 });
 
@@ -272,7 +272,7 @@ export const createItemInputSchema = z.object({
   height: z.number().finite().min(20).max(4000),
   rotation: z.number().finite().min(-3600).max(3600).default(0),
   zIndex: z.string().min(1).max(128),
-  props: z.record(z.unknown()),
+  props: z.record(z.string(), z.unknown()),
   isSample: z.boolean().optional(),
 });
 

@@ -20,6 +20,7 @@ import {
   updateBoardMeta,
 } from '../services/boardService.js';
 import type { CollaborationHub } from '../ws/hub.js';
+import { savePrivateAsset } from './assets.js';
 import { createItemInputSchema, itemPatchSchema } from '../../shared/types.js';
 
 const createBoardSchema = z.object({
@@ -107,7 +108,54 @@ export function registerBoardRoutes(
 
     const result = createBoard(db, user.id, {
       title: `${source.board.title} (Copy)`.slice(0, 80),
-      initialItems: source.items.map((item) => ({
+    });
+
+    // Clone private uploaded assets onto the new board so deleting the source
+    // or losing access to a shared board never breaks images on the copy.
+    const clonedAssetMap = new Map<string, { id: string; url: string }>();
+    const copiedItems = source.items.map((item) => {
+      if (item.type === 'image' && item.props.assetId) {
+        let mapped = clonedAssetMap.get(item.props.assetId);
+        if (!mapped) {
+          const origAsset = db
+            .select()
+            .from(assets)
+            .where(eq(assets.id, item.props.assetId))
+            .get();
+          if (origAsset && origAsset.boardId === source.board.id) {
+            const origPath = path.join(config.uploadsDir, path.basename(origAsset.storageKey));
+            if (fs.existsSync(origPath)) {
+              const buffer = fs.readFileSync(origPath);
+              const ext = path.extname(origAsset.storageKey).replace('.', '') || 'png';
+              const saved = savePrivateAsset(db, config, {
+                ownerId: user.id,
+                boardId: result.board.id,
+                buffer,
+                mime: origAsset.mimeType,
+                ext,
+                sourceType: origAsset.sourceType === 'linked_cached' ? 'linked_cached' : 'upload',
+                originalUrl: origAsset.originalUrl ?? undefined,
+              });
+              mapped = { id: saved.id, url: saved.url };
+              clonedAssetMap.set(item.props.assetId, mapped);
+            }
+          }
+        }
+        if (mapped) {
+          return {
+            type: item.type,
+            x: item.x,
+            y: item.y,
+            width: item.width,
+            height: item.height,
+            rotation: item.rotation,
+            zIndex: item.zIndex,
+            props: { ...item.props, assetId: mapped.id, src: mapped.url } as unknown as Record<string, unknown>,
+            isSample: item.isSample,
+          };
+        }
+      }
+      return {
         type: item.type,
         x: item.x,
         y: item.y,
@@ -117,9 +165,15 @@ export function registerBoardRoutes(
         zIndex: item.zIndex,
         props: item.props as unknown as Record<string, unknown>,
         isSample: item.isSample,
-      })),
+      };
     });
-    return reply.status(201).send(result);
+
+    for (const input of copiedItems) {
+      createBoardItem(db, result.board.id, user.id, input);
+    }
+
+    const hydrated = getBoardWithItems(db, result.board.id, user.id);
+    return reply.status(201).send(hydrated ?? result);
   });
 
   app.delete<{ Params: { boardId: string } }>('/api/boards/:boardId', async (req, reply) => {
