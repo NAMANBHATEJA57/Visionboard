@@ -1,25 +1,35 @@
-# Vision Board
+# Vision Board 2027
 
-A tactile, softly pastel, collaborative web app for arranging personal vision boards like a physical collage.
+A tactile, softly pastel, collaborative web app for arranging personal vision boards like a physical collage — now updated for **2027** with templates, film looks, fasteners, stamps, wallpaper exports, view-only sharing, and short join codes.
 
 ## Features
 
-- **Full-screen collage canvas** on warm off-white dotted paper with pan, wheel/trackpad zoom, two-finger touch pinch zoom, undo/redo, and keyboard shortcuts.
+- **Full-screen collage canvas** across **5 paper surfaces** (`Dotted`, `Warm plain`, `Graph grid`, `Kraft paper`, and `Soft blush`) with pan, wheel/trackpad zoom, two-finger touch pinch zoom, magnetic snap guides (`Alt` bypasses), undo/redo, and keyboard shortcuts (`Cmd/Ctrl+A`, `Shift+drag` marquee multi-select, group drag & align).
+- **Templates & board switcher**:
+  - Create boards from **Blank**, **2027 Mood Board**, **Life Pillars**, or **Quarterly Grid** templates.
+  - Mini SVG collage thumbnails, one-click board duplication, and **Backup JSON** download (`/api/boards/:boardId/export-json`).
 - **Tactile collage pieces**:
-  - **Images** as posters, loose prints, or Polaroids with editable handwritten captions (device upload or SSRF-safe image links with live preview & error diagnostics).
-  - **Torn-paper notes** in 6 soft pastel colors with deterministic torn contours, **`clean` / `soft` / `rough`** edge styles, contour shuffle, washi tape, inline editing, and one-click text alignment (`left` / `center` / `right`).
-  - **Text labels** (`Sans`, `Hand`, `Serif`) with alignment toggle and optional highlight strip.
-  - **Doodles** (heart, star, sparkle, arrow, underline, and freeform drawing tool).
-  - **Magazine-cutout `"Vision board"` title** rendered deterministically from mismatched paper scraps.
+  - **Images** as posters, loose prints, or Polaroids with editable captions, **5 film looks** (`Original`, `Warm 35mm`, `Matte`, `B&W`, `Fade`), Polaroid frame tints (`White`, `Cream`, `Blush`), caption font toggle, device upload, and SSRF-safe image links with live preview.
+  - **Torn-paper notes** in 6 pastel colors with deterministic torn contours (`clean` / `soft` / `rough`), contour shuffle, font & size controls, ink color swatches, alignment toggle (`left` / `center` / `right`), and inline editing.
+  - **Text labels** (`Sans`, `Hand`, `Serif`) with weight, size, color, alignment, and pastel highlight washes.
+  - **Fasteners** on images and notes: **Tape**, glossy **Pin**, or **Clip** across 4 placements (`None`, `Top`, `Corners`, `Sides`) and 6 pastel colors.
+  - **Doodles & 2027 ink stamps**: heart, star, sparkle, arrow, underline, freeform drawing, plus editable date/milestone stamps (`rect`, `pill`, `round`).
+  - **Magazine-cutout `"Vision board 2027"` title** rendered deterministically from mismatched paper scraps on one line.
 - **Accounts, privacy & persistence**:
   - Multi-user email/password accounts (`scrypt` + `HttpOnly` cookie sessions) with multiple private boards per user.
-  - Interactive signed-out sample collage with optional claim-on-signup so edits carry into your first saved board.
-  - Uploaded images validated by magic bytes (raw SVG uploads rejected), stored outside the static web root, and served only after verifying board access.
-- **Live collaboration**:
-  - Shareable secret **invite links** (SHA-256 hashed, 7-day expiry, revocable anytime) — boards remain private by default.
-  - Real-time WebSocket sync, collaborator cursors in world coordinates, live viewer avatars, active editing halos, and instant session eviction on access removal.
-- **Export**: crisp `1×` / `2×` PNG export (full collage or current view, dotted paper or transparent background) with CORS caching helper.
-- **Responsive & accessible**: left-edge vertical dock on desktop collapses to a bottom horizontal dock on mobile (`44×44px` targets, safe-area inset, double-tap editing), self-hosted `@fontsource` fonts, single-pointer alternatives for drag/rotate/resize/reorder (`WCAG 2.5.7`), and `prefers-reduced-motion` support.
+  - **Account settings**: update display name & avatar/cursor color, change password (revokes other sessions), or permanently delete account (password-confirmed; removes owned upload files from disk).
+  - Interactive signed-out sample collage with claim-on-signup — guest `data:image/*` photos are automatically uploaded as real private asset files on registration.
+  - Uploaded images validated by magic bytes (SVG blocked), stored outside the static web root, and served only after verifying board access.
+- **Live collaboration & sharing**:
+  - Private by default. Owners can share via **7-day revocable invite links** *or* **8-character Join Codes** (e.g. `K4M9-P2X7`, entered in the board menu under **Join with code**).
+  - Supports both **Editor** (`Can edit`) and server-enforced read-only **Viewer** (`Can view`) roles, with live `role_changed` updates and instant session eviction on removal.
+  - Real-time WebSocket sync, world-coordinate cursors, active editing halos, and clickable viewer avatars to **Jump & Follow** collaborators live.
+- **Board PNG & Wallpaper export**:
+  - **Board PNG**: `1×` / `2×` export (`Full collage` or `Current view`, matching board paper or transparent) with CORS caching helper.
+  - **Wallpaper**: native-resolution **Phone** (`1290 × 2796`), **Desktop** (`2560 × 1440`), **Tablet** (`2048 × 2732`), and **Ultrawide** (`3440 × 1440`) presets with `Fit`/`Fill` framing, live aspect-ratio preview, and a phone lock-screen clock safe-space toggle.
+- **Installable PWA, responsive & accessible**:
+  - Web manifest, `180`/`192`/`512` icons, iOS meta tags, and production service worker (network-only for `/api/*` and `/ws` so private data is never cached).
+  - Desktop left-edge vertical dock collapses to a mobile bottom horizontal dock (`44×44px` targets, safe-area inset, double-tap editing), self-hosted `@fontsource` fonts, single-pointer controls (`WCAG 2.5.7`), and `prefers-reduced-motion` support.
 
 ## Tech Stack
 
@@ -45,14 +55,15 @@ npm run dev
 | `npm test` | Run Vitest unit & privacy/collaboration integration tests |
 | `npm run build` | Build production SPA (`dist/`) and server (`dist-server/`) |
 | `npm run start` | Start compiled server (serves `dist/` when `NODE_ENV=production`) |
+| `npm run backup` | Create a safe online SQLite `.backup()` + `uploads/` snapshot |
 
 ## Project Structure
 
 ```text
 ├── design-system/   # MASTER.md and WCAG-verified CSS tokens
-├── public/          # Static sample collage images
-├── server/          # Fastify API, auth, SQLite schema, SSRF/MIME guards, WS hub
-├── shared/          # Shared types, Zod schemas, geometry, PRNG, sample board
+├── public/          # Static sample collage images, PWA icons, manifest, sw.js
+├── server/          # Fastify API, auth, SQLite migrations, SSRF/MIME guards, WS hub, backup script
+├── shared/          # Shared types, Zod schemas, geometry, PRNG, templates, sample board
 ├── src/             # React 19 canvas engine, pieces, floating chrome, modals
 └── tests/           # Vitest unit & integration test suites
 ```
@@ -63,9 +74,10 @@ Copy `.env.example` to `.env` when running in production (no secrets required lo
 
 - `NODE_ENV` — set to `production` to serve built `dist/` and enable `Secure` cookies
 - `HOST` — bind address (`0.0.0.0` in containers)
-- `PORT` — HTTP/WebSocket port (defaults to `3001`)
+- `PORT` — HTTP/WebSocket port (defaults to `3001`; platforms like Railway inject `PORT` automatically)
 - `DATA_DIR` — directory for SQLite database and private uploads (defaults to `./data`)
 - `ALLOWED_ORIGINS` — comma-separated allowed origins for CSRF/WebSocket checks
+- `BACKUP_DIR` / `BACKUP_KEEP` — optional snapshot path and retention count for `npm run backup` (defaults to `<DATA_DIR>/backups`, keeps newest `14`)
 
 ## Deployment (Single Service with Docker)
 
@@ -75,14 +87,16 @@ Because this app uses stateful WebSockets (`ws`), SQLite, and local image upload
 2. Create a new service from the GitHub repo (auto-detects `Dockerfile`).
 3. Mount a persistent volume at `/data`.
 4. Set `NODE_ENV=production`, `DATA_DIR=/data`, `HOST=0.0.0.0`, and `ALLOWED_ORIGINS=https://<your-domain>`.
-5. Expose the app port (`PORT`, default `3001`).
+5. Match your platform's Public Networking **Target Port** to the injected `PORT` (e.g. `8080` on Railway — check deploy logs for `listening on http://0.0.0.0:<PORT>`).
 
-*(Alternatively, if deploying the frontend to Vercel, pair it with a managed backend such as Supabase, Convex, or Cloudflare D1 + R2 + Durable Objects.)*
+SQLite schema migrations run automatically on startup without touching existing saved boards.
 
 ## Security Highlights
 
 - `scrypt` password hashing with constant-time comparison and SHA-256 hashed session cookies (`HttpOnly`, `SameSite=Lax`).
-- Default-deny board/asset/WebSocket access returning `404` for unauthorized requests so private board existence is never leaked.
-- Board membership is re-checked on every WebSocket message; removing a member or revoking a link takes immediate effect.
-- Uploads are checked against magic bytes (allowlisting JPEG, PNG, WebP, GIF only — SVG blocked to prevent stored XSS).
+- Default-deny board/asset/WebSocket access returning `404` for unauthorized requests so private board existence is never leaked; `viewer` write attempts return `403`/`FORBIDDEN`.
+- Board membership and role are re-checked on every WebSocket message; removing a member or revoking a link/code takes immediate effect.
+- Join codes use `crypto.randomBytes`, namespaced `code:` SHA-256 hashes (isolated from link tokens), and strict rate limiting.
+- Uploads are checked against magic bytes (JPEG, PNG, WebP, GIF only — SVG blocked to prevent stored XSS).
 - `/api/link-preview` blocks private, loopback, link-local, metadata, and reserved IPs across DNS resolution and redirects.
+- Service worker never caches `/api/*` or `/ws` responses.

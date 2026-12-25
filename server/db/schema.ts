@@ -47,7 +47,7 @@ export const boardMembers = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    role: text('role').notNull(), // 'owner' | 'editor'
+    role: text('role').notNull(), // 'owner' | 'editor' | 'viewer'
     invitedBy: text('invited_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: integer('created_at').notNull(),
   },
@@ -88,7 +88,7 @@ export const boardItems = sqliteTable(
     boardId: text('board_id')
       .notNull()
       .references(() => boards.id, { onDelete: 'cascade' }),
-    type: text('type').notNull(), // 'image' | 'note' | 'text' | 'doodle' | 'title_cutout'
+    type: text('type').notNull(), // 'image' | 'note' | 'text' | 'doodle' | 'title_cutout' | 'stamp'
     x: real('x').notNull(),
     y: real('y').notNull(),
     width: real('width').notNull(),
