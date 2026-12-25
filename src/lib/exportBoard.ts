@@ -55,6 +55,55 @@ export function findUncachedExternalImages(items: BoardItem[]): string[] {
   return Array.from(new Set(risky));
 }
 
+async function inlineSameOriginImages(root: HTMLElement): Promise<void> {
+  const origin = window.location.origin;
+  const imgs = Array.from(root.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map(async (img) => {
+      const rawSrc = img.getAttribute('src') || img.src;
+      if (!rawSrc || rawSrc.startsWith('data:')) {
+        img.decoding = 'sync';
+        await img.decode().catch(() => {});
+        return;
+      }
+
+      let resolvedUrl: URL | null = null;
+      try {
+        resolvedUrl = new URL(rawSrc, origin);
+      } catch {
+        resolvedUrl = null;
+      }
+
+      if (resolvedUrl && resolvedUrl.origin === origin) {
+        try {
+          const res = await fetch(resolvedUrl.href, { credentials: 'include' });
+          if (res.ok) {
+            const blob = await res.blob();
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result));
+              reader.onerror = () => reject(new Error('read failed'));
+              reader.readAsDataURL(blob);
+            });
+            img.src = dataUrl;
+          }
+        } catch {
+          // Keep original src if inline fetch fails
+        }
+      }
+
+      img.decoding = 'sync';
+      if (!img.complete) {
+        await new Promise<void>((resolve) => {
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+        });
+      }
+      await img.decode().catch(() => {});
+    }),
+  );
+}
+
 export async function exportBoardToPng(opts: ExportOptions): Promise<ExportResult | ExportError> {
   const activeItems = opts.items.filter((i) => !i.deletedAt);
   if (opts.scope === 'full' && activeItems.length === 0) {
@@ -104,13 +153,31 @@ export async function exportBoardToPng(opts: ExportOptions): Promise<ExportResul
   const resolvedBg = bgStyles[opts.boardBackground ?? 'dotted'];
   const bgColor = opts.background === 'paper' ? resolvedBg.color : undefined;
 
-  // Build an off-screen export wrapper so zoom/selection handles/cursors never appear in the PNG
+  const stageW = Math.ceil(bounds.width);
+  const stageH = Math.ceil(bounds.height);
+
+  // Keep the hidden host clipped at (0,0) while keeping `stage` itself positioned at (0,0)
+  // (putting `position: fixed; left: -99999px` on `stage` copies off-screen coords into the
+  // SVG <foreignObject> inside html-to-image, producing a blank PNG!).
+  const host = document.createElement('div');
+  host.style.position = 'fixed';
+  host.style.left = '0';
+  host.style.top = '0';
+  host.style.width = '0';
+  host.style.height = '0';
+  host.style.overflow = 'hidden';
+  host.style.pointerEvents = 'none';
+  host.style.zIndex = '-1';
+  host.setAttribute('aria-hidden', 'true');
+
   const stage = document.createElement('div');
-  stage.style.position = 'fixed';
-  stage.style.left = '-99999px';
+  stage.style.position = 'relative';
+  stage.style.left = '0';
   stage.style.top = '0';
-  stage.style.width = `${Math.ceil(bounds.width)}px`;
-  stage.style.height = `${Math.ceil(bounds.height)}px`;
+  stage.style.margin = '0';
+  stage.style.padding = '0';
+  stage.style.width = `${stageW}px`;
+  stage.style.height = `${stageH}px`;
   stage.style.overflow = 'hidden';
   stage.style.pointerEvents = 'none';
   if (opts.background === 'paper') {
@@ -118,6 +185,9 @@ export async function exportBoardToPng(opts: ExportOptions): Promise<ExportResul
     if (resolvedBg.image) {
       stage.style.backgroundImage = resolvedBg.image;
       stage.style.backgroundSize = resolvedBg.size ?? '24px 24px';
+      if (!isFull) {
+        stage.style.backgroundPosition = `${opts.viewport.x}px ${opts.viewport.y}px`;
+      }
     }
   }
 
@@ -125,53 +195,60 @@ export async function exportBoardToPng(opts: ExportOptions): Promise<ExportResul
   clone.style.position = 'absolute';
   clone.style.left = '0';
   clone.style.top = '0';
+  clone.style.width = `${stageW}px`;
+  clone.style.height = `${stageH}px`;
+  clone.style.overflow = 'visible';
   clone.style.transformOrigin = '0 0';
 
   if (isFull) {
-    clone.style.transform = `translate3d(${-bounds.x}px, ${-bounds.y}px, 0) scale(1)`;
+    clone.style.transform = `translate(${-bounds.x}px, ${-bounds.y}px) scale(1)`;
   } else {
-    clone.style.transform = `translate3d(${opts.viewport.x}px, ${opts.viewport.y}px, 0) scale(${opts.viewport.zoom})`;
+    clone.style.transform = `translate(${opts.viewport.x}px, ${opts.viewport.y}px) scale(${opts.viewport.zoom})`;
   }
 
   // Strip UI-only selection rings, handles, and collaborator overlays from cloned DOM
   clone.querySelectorAll('[data-export-ignore="true"]').forEach((el) => el.remove());
-  // Also unwrap active focus/selected outline rings
+  // Reset outlines and convert translate3d -> 2D translate so Safari/Chromium render every layer in <foreignObject>
   clone.querySelectorAll<HTMLElement>('[data-board-item]').forEach((el) => {
     el.style.outline = 'none';
+    if (el.style.transform && el.style.transform.includes('translate3d(')) {
+      el.style.transform = el.style.transform.replace(
+        /translate3d\(([^,]+),\s*([^,]+),\s*[^)]+\)/g,
+        'translate($1, $2)',
+      );
+    }
   });
 
   stage.appendChild(clone);
-  document.body.appendChild(stage);
+  host.appendChild(stage);
+  document.body.appendChild(host);
 
   try {
-    // Allow cloned images to finish settling
-    const imgs = Array.from(stage.querySelectorAll('img'));
-    await Promise.all(
-      imgs.map((img) =>
-        img.complete
-          ? Promise.resolve()
-          : new Promise<void>((resolve) => {
-              img.addEventListener('load', () => resolve(), { once: true });
-              img.addEventListener('error', () => resolve(), { once: true });
-            }),
-      ),
-    );
+    await inlineSameOriginImages(stage);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
     // Clamp pixelRatio so oversized boards don't exceed browser max canvas dimensions (e.g. Safari 4096px)
     const maxCanvasSide = 4096;
     const maxSafeRatio = Math.min(
       opts.scale,
-      maxCanvasSide / Math.max(1, bounds.width, bounds.height),
+      maxCanvasSide / Math.max(1, stageW, stageH),
     );
     const effectiveRatio = Math.max(0.5, Number(maxSafeRatio.toFixed(2)));
 
     const dataUrl = await toPng(stage, {
       cacheBust: false,
       pixelRatio: effectiveRatio,
-      width: Math.ceil(bounds.width),
-      height: Math.ceil(bounds.height),
+      width: stageW,
+      height: stageH,
       backgroundColor: bgColor,
       skipAutoScale: true,
+      style: {
+        position: 'relative',
+        left: '0',
+        top: '0',
+        margin: '0',
+        transform: 'none',
+      },
     });
 
     const filename = `${sanitizeFileName(opts.boardTitle)}-${opts.scale}x.png`;
@@ -200,6 +277,6 @@ export async function exportBoardToPng(opts: ExportOptions): Promise<ExportResul
       message: 'Could not generate the PNG export right now. Please try again.',
     };
   } finally {
-    stage.remove();
+    host.remove();
   }
 }
