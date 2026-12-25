@@ -28,6 +28,8 @@ import type {
   ImageFrameStyle,
   NoteColor,
   PolaroidTint,
+  StickerBorder,
+  StickerShape,
   TapeStyle,
   TextAlign,
   TextFont,
@@ -51,6 +53,22 @@ const IMAGE_FILTERS: Array<{ id: ImageFilter; label: string }> = [
   { id: 'matte', label: 'Matte' },
   { id: 'bw', label: 'B&W' },
   { id: 'fade', label: 'Fade' },
+];
+
+const STICKER_SHAPES: Array<{ id: StickerShape; label: string }> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'rounded', label: 'Rounded' },
+  { id: 'circle', label: 'Circle' },
+  { id: 'arch', label: 'Arch' },
+  { id: 'heart', label: 'Heart' },
+  { id: 'star', label: 'Star' },
+];
+
+const STICKER_BORDERS: Array<{ id: StickerBorder; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'thin', label: 'Thin' },
+  { id: 'medium', label: 'Med' },
+  { id: 'thick', label: 'Thick' },
 ];
 
 const POLAROID_TINTS: Array<{ id: PolaroidTint; hex: string; label: string }> = [
@@ -300,6 +318,49 @@ export function ContextualToolbar() {
                   })}
                 </div>
               </div>
+
+              {item.props.frameStyle === 'sticker' && (
+                <div className="space-y-2.5 border-t pt-2.5" style={{ borderColor: 'var(--color-border)' }}>
+                  <div>
+                    <SectionLabel>Sticker cutout</SectionLabel>
+                    <div className="flex flex-wrap gap-1.5">
+                      {STICKER_SHAPES.map((sh) => (
+                        <ChipButton
+                          key={sh.id}
+                          active={(item.props.stickerShape ?? 'auto') === sh.id}
+                          onClick={() =>
+                            patchProps(
+                              { stickerShape: sh.id },
+                              { stickerShape: item.props.stickerShape ?? 'auto' },
+                            )
+                          }
+                        >
+                          {sh.label}
+                        </ChipButton>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <SectionLabel>Sticker border</SectionLabel>
+                    <div className="flex gap-1.5">
+                      {STICKER_BORDERS.map((b) => (
+                        <ChipButton
+                          key={b.id}
+                          active={(item.props.stickerBorder ?? 'medium') === b.id}
+                          onClick={() =>
+                            patchProps(
+                              { stickerBorder: b.id },
+                              { stickerBorder: item.props.stickerBorder ?? 'medium' },
+                            )
+                          }
+                        >
+                          {b.label}
+                        </ChipButton>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {item.props.frameStyle === 'polaroid' && (
                 <div className="grid grid-cols-2 gap-3">
@@ -581,7 +642,7 @@ export function ContextualToolbar() {
         {/* Image frame style switcher */}
         {item.type === 'image' && (
           <>
-            {(['poster', 'print', 'polaroid'] as ImageFrameStyle[]).map((style) => (
+            {(['poster', 'print', 'polaroid', 'sticker'] as ImageFrameStyle[]).map((style) => (
               <button
                 key={style}
                 type="button"
@@ -594,12 +655,26 @@ export function ContextualToolbar() {
                       : prevFrame === 'polaroid' && style !== 'polaroid'
                         ? -36
                         : 0;
+                  const extraPatch =
+                    style === 'sticker'
+                      ? {
+                          stickerShape: item.props.stickerShape ?? 'auto',
+                          stickerBorder: item.props.stickerBorder ?? 'medium',
+                          tape: 'none' as TapeStyle,
+                        }
+                      : {};
                   commitItemUpdate(
                     item.id,
-                    { height: item.height, props: { frameStyle: prevFrame } },
+                    {
+                      height: item.height,
+                      props: {
+                        frameStyle: prevFrame,
+                        ...(style === 'sticker' ? { tape: item.props.tape } : {}),
+                      },
+                    },
                     {
                       height: Math.max(80, item.height + heightDelta),
-                      props: { frameStyle: style },
+                      props: { frameStyle: style, ...extraPatch },
                     },
                     true,
                   );
@@ -612,7 +687,13 @@ export function ContextualToolbar() {
                     item.props.frameStyle === style ? 'var(--color-on-ink)' : 'var(--color-ink)',
                 }}
               >
-                {style === 'poster' ? 'Poster' : style === 'print' ? 'Print' : 'Polaroid'}
+                {style === 'poster'
+                  ? 'Poster'
+                  : style === 'print'
+                    ? 'Print'
+                    : style === 'polaroid'
+                      ? 'Polaroid'
+                      : 'Sticker'}
               </button>
             ))}
             {item.props.frameStyle === 'polaroid' && (

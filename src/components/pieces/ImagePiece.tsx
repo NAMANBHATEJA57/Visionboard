@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ImageFilter, ImageItemProps, PolaroidTint } from '@shared/types';
+import { StickerImage } from './StickerImage';
 import { WashiTape } from './WashiTape';
 
 const FILTER_CSS: Record<ImageFilter, string> = {
@@ -29,6 +30,8 @@ interface ImagePieceProps {
 
 export function ImagePiece({
   props,
+  width,
+  height,
   isDragging,
   isEditing,
   onStartEdit,
@@ -156,6 +159,20 @@ export function ImagePiece({
           )}
         </div>
       </div>
+    );
+  }
+
+  if (props.frameStyle === 'sticker' && !broken) {
+    return (
+      <StickerImage
+        props={props}
+        width={width}
+        height={height}
+        cssFilter={cssFilter}
+        seed={seed}
+        isDragging={isDragging}
+        onBroken={() => setBroken(true)}
+      />
     );
   }
 

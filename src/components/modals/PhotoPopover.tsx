@@ -58,6 +58,8 @@ export function PhotoPopover({ getViewportCenter, onClose }: PhotoPopoverProps) 
         assetId: params.assetId,
         externalUrl: params.externalUrl,
         frameStyle,
+        stickerShape: frameStyle === 'sticker' ? 'auto' : undefined,
+        stickerBorder: frameStyle === 'sticker' ? 'medium' : undefined,
         caption: '',
         captionFont: 'hand',
         tape: frameStyle === 'poster' ? 'top' : frameStyle === 'print' ? 'corners' : 'none',
@@ -220,21 +222,27 @@ export function PhotoPopover({ getViewportCenter, onClose }: PhotoPopoverProps) 
         >
           Frame style
         </span>
-        <div className="grid grid-cols-3 gap-1.5">
-          {(['poster', 'print', 'polaroid'] as ImageFrameStyle[]).map((style) => (
+        <div className="grid grid-cols-4 gap-1.5">
+          {(['poster', 'print', 'polaroid', 'sticker'] as ImageFrameStyle[]).map((style) => (
             <button
               key={style}
               type="button"
               aria-pressed={frameStyle === style}
               onClick={() => setFrameStyle(style)}
-              className="min-h-[34px] rounded-lg text-xs font-semibold transition-colors"
+              className="min-h-[34px] rounded-lg px-1 text-xs font-semibold transition-colors"
               style={{
                 backgroundColor: frameStyle === style ? 'var(--color-ink)' : 'var(--color-canvas)',
                 color: frameStyle === style ? 'var(--color-on-ink)' : 'var(--color-ink)',
                 border: '1px solid var(--color-border)',
               }}
             >
-              {style === 'poster' ? 'Poster' : style === 'print' ? 'Loose print' : 'Polaroid'}
+              {style === 'poster'
+                ? 'Poster'
+                : style === 'print'
+                  ? 'Print'
+                  : style === 'polaroid'
+                    ? 'Polaroid'
+                    : 'Sticker'}
             </button>
           ))}
         </div>

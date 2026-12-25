@@ -110,41 +110,40 @@ export function findUncachedExternalImages(items: BoardItem[]): string[] {
 
 async function inlineSameOriginImages(root: HTMLElement): Promise<void> {
   const origin = window.location.origin;
+
+  const toDataUrl = async (rawSrc: string): Promise<string | null> => {
+    let resolvedUrl: URL | null = null;
+    try {
+      resolvedUrl = new URL(rawSrc, origin);
+    } catch {
+      return null;
+    }
+    if (resolvedUrl.origin !== origin) return null;
+    try {
+      const res = await fetch(resolvedUrl.href, { credentials: 'include' });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
+  };
+
   const imgs = Array.from(root.querySelectorAll('img'));
-  await Promise.all(
-    imgs.map(async (img) => {
+  const svgImages = Array.from(root.querySelectorAll('image'));
+
+  await Promise.all([
+    ...imgs.map(async (img) => {
       const rawSrc = img.getAttribute('src') || img.src;
-      if (!rawSrc || rawSrc.startsWith('data:')) {
-        img.decoding = 'sync';
-        await img.decode().catch(() => {});
-        return;
+      if (rawSrc && !rawSrc.startsWith('data:')) {
+        const dataUrl = await toDataUrl(rawSrc);
+        if (dataUrl) img.src = dataUrl;
       }
-
-      let resolvedUrl: URL | null = null;
-      try {
-        resolvedUrl = new URL(rawSrc, origin);
-      } catch {
-        resolvedUrl = null;
-      }
-
-      if (resolvedUrl && resolvedUrl.origin === origin) {
-        try {
-          const res = await fetch(resolvedUrl.href, { credentials: 'include' });
-          if (res.ok) {
-            const blob = await res.blob();
-            const dataUrl = await new Promise<string>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(String(reader.result));
-              reader.onerror = () => reject(new Error('read failed'));
-              reader.readAsDataURL(blob);
-            });
-            img.src = dataUrl;
-          }
-        } catch {
-          // Keep original src if inline fetch fails
-        }
-      }
-
       img.decoding = 'sync';
       if (!img.complete) {
         await new Promise<void>((resolve) => {
@@ -154,7 +153,16 @@ async function inlineSameOriginImages(root: HTMLElement): Promise<void> {
       }
       await img.decode().catch(() => {});
     }),
-  );
+    // Also inline SVG <image> hrefs used by Heart / Star shape stickers
+    ...svgImages.map(async (el) => {
+      const rawHref = el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      if (!rawHref || rawHref.startsWith('data:')) return;
+      const dataUrl = await toDataUrl(rawHref);
+      if (dataUrl) {
+        el.setAttribute('href', dataUrl);
+      }
+    }),
+  ]);
 }
 
 function getBoardPaperStyle(bg: BoardBackground, dotScale = 1): {

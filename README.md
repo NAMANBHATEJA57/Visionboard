@@ -9,7 +9,7 @@ A tactile, softly pastel, collaborative web app for arranging personal vision bo
   - Create boards from **Blank**, **2027 Mood Board**, **Life Pillars**, or **Quarterly Grid** templates.
   - Mini SVG collage thumbnails, one-click board duplication, and **Backup JSON** download (`/api/boards/:boardId/export-json`).
 - **Tactile collage pieces**:
-  - **Images** as posters, loose prints, or Polaroids with editable captions, **5 film looks** (`Original`, `Warm 35mm`, `Matte`, `B&W`, `Fade`), Polaroid frame tints (`White`, `Cream`, `Blush`), caption font toggle, device upload, and SSRF-safe image links with live preview.
+  - **Images** as posters, loose prints, Polaroids (with editable captions, frame tints, and caption font toggle), or **die-cut Stickers** (auto white vinyl silhouette border around transparent PNG/WebP cutouts + `Rounded`, `Circle`, `Arch`, `Heart`, and `Star` shape stickers with border thickness control). Supports **5 film looks** (`Original`, `Warm 35mm`, `Matte`, `B&W`, `Fade`), device upload, and SSRF-safe image links with live preview.
   - **Torn-paper notes** in 6 pastel colors with deterministic torn contours (`clean` / `soft` / `rough`), contour shuffle, font & size controls, ink color swatches, alignment toggle (`left` / `center` / `right`), and inline editing.
   - **Text labels** (`Sans`, `Hand`, `Serif`) with weight, size, color, alignment, and pastel highlight washes.
   - **Fasteners** on images and notes: **Tape**, glossy **Pin**, or **Clip** across 4 placements (`None`, `Top`, `Corners`, `Sides`) and 6 pastel colors.

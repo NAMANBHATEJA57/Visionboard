@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 export type NoteColor = 'blush' | 'lavender' | 'butter' | 'sage' | 'cream' | 'mist';
-export type ImageFrameStyle = 'poster' | 'print' | 'polaroid';
+export type ImageFrameStyle = 'poster' | 'print' | 'polaroid' | 'sticker';
+export type StickerShape = 'auto' | 'rounded' | 'circle' | 'arch' | 'heart' | 'star';
+export type StickerBorder = 'none' | 'thin' | 'medium' | 'thick';
 export type ImageFilter = 'none' | 'warm35' | 'matte' | 'bw' | 'fade';
 export type PolaroidTint = 'white' | 'cream' | 'blush';
 export type TapeStyle = 'none' | 'top' | 'corners' | 'sides';
@@ -19,6 +21,8 @@ export interface ImageItemProps {
   assetId?: string;
   externalUrl?: string;
   frameStyle: ImageFrameStyle;
+  stickerShape?: StickerShape;
+  stickerBorder?: StickerBorder;
   filter?: ImageFilter;
   polaroidTint?: PolaroidTint;
   caption: string;
@@ -211,6 +215,8 @@ export const noteColorSchema = z.enum(['blush', 'lavender', 'butter', 'sage', 'c
 export const tapeStyleSchema = z.enum(['none', 'top', 'corners', 'sides']);
 export const fastenerStyleSchema = z.enum(['tape', 'pin', 'clip']);
 export const imageFilterSchema = z.enum(['none', 'warm35', 'matte', 'bw', 'fade']);
+export const stickerShapeSchema = z.enum(['auto', 'rounded', 'circle', 'arch', 'heart', 'star']);
+export const stickerBorderSchema = z.enum(['none', 'thin', 'medium', 'thick']);
 export const polaroidTintSchema = z.enum(['white', 'cream', 'blush']);
 export const textAlignSchema = z.enum(['left', 'center', 'right']);
 export const boardBackgroundSchema = z.enum(['dotted', 'plain', 'grid', 'kraft', 'blush']);
@@ -220,7 +226,9 @@ const imagePropsSchema = z.object({
   src: z.string().min(1).max(2048),
   assetId: z.string().max(128).optional(),
   externalUrl: z.string().max(2048).optional(),
-  frameStyle: z.enum(['poster', 'print', 'polaroid']),
+  frameStyle: z.enum(['poster', 'print', 'polaroid', 'sticker']),
+  stickerShape: stickerShapeSchema.optional(),
+  stickerBorder: stickerBorderSchema.optional(),
   filter: imageFilterSchema.optional(),
   polaroidTint: polaroidTintSchema.optional(),
   caption: z.string().max(240),

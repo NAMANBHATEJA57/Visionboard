@@ -8,6 +8,7 @@ import {
 } from '../../shared/geometry.js';
 import { generateCutoutSpecs, generateTornClipPath } from '../../shared/prng.js';
 import { generateInitialKeys, generateKeyBetween, sortByZIndex } from '../../shared/zIndex.js';
+import { validateItemProps } from '../../shared/types.js';
 import { UndoStack } from '../../src/lib/undoStack.js';
 
 describe('Fractional zIndex', () => {
@@ -123,5 +124,26 @@ describe('UndoStack', () => {
     stack.popUndo();
     stack.push({ kind: 'update', itemId: '1', before: { x: 10 }, after: { x: 99 } });
     expect(stack.canRedo()).toBe(false);
+  });
+});
+
+describe('Sticker image schema', () => {
+  it('validates sticker frame style, cutout shape, and border thickness', () => {
+    const parsed = validateItemProps('image', {
+      src: '/sample-assets/poster-botanical.jpg',
+      frameStyle: 'sticker',
+      stickerShape: 'heart',
+      stickerBorder: 'thick',
+      caption: '',
+      captionFont: 'hand',
+      tape: 'none',
+      tapeColor: 'cream',
+      alt: 'Botanical sticker',
+      naturalWidth: 900,
+      naturalHeight: 1200,
+    }) as { frameStyle: string; stickerShape: string; stickerBorder: string };
+    expect(parsed.frameStyle).toBe('sticker');
+    expect(parsed.stickerShape).toBe('heart');
+    expect(parsed.stickerBorder).toBe('thick');
   });
 });
