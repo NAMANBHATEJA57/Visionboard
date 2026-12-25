@@ -46,7 +46,7 @@ export function TopRightCluster() {
   return (
     <div
       className="fixed top-3 right-3 flex items-center gap-2 sm:top-4 sm:right-4"
-      style={{ zIndex: 'var(--z-popover)' }}
+      style={{ zIndex: openPopover === 'account' ? 'var(--z-popover)' : 'var(--z-chrome)' }}
     >
       {/* Active viewers stack (click collaborator avatar to jump to their spot) */}
       {!isGuestPreview && uniqueViewers.length > 0 && (

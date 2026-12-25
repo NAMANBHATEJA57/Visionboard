@@ -115,7 +115,12 @@ export function ToolDock({ getViewportCenter }: ToolDockProps) {
     <div
       ref={dockRef}
       className="mobile-dock-safe fixed left-1/2 flex -translate-x-1/2 md:top-1/2 md:bottom-auto md:left-4 md:translate-x-0 md:-translate-y-1/2"
-      style={{ zIndex: 'var(--z-popover)' }}
+      style={{
+        zIndex:
+          openPopover === 'photo' || openPopover === 'doodle'
+            ? 'var(--z-popover)'
+            : 'var(--z-chrome)',
+      }}
     >
       <nav
         aria-label="Collage tools"

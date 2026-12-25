@@ -164,7 +164,7 @@ export function BoardSwitcherPill() {
     <div
       ref={wrapRef}
       className="fixed top-3 left-3 sm:top-4 sm:left-4"
-      style={{ zIndex: 'var(--z-popover)' }}
+      style={{ zIndex: isOpen ? 'var(--z-popover)' : 'var(--z-chrome)' }}
     >
       <button
         type="button"
