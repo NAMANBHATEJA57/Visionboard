@@ -4,6 +4,7 @@ import {
   Copy,
   DownloadSimple,
   Eraser,
+  Hash,
   Plus,
   Trash,
   Users,
@@ -124,12 +125,34 @@ export function BoardSwitcherPill() {
   const setBackgroundStyle = useBoardStore((s) => s.setBackgroundStyle);
   const clearSamples = useBoardStore((s) => s.clearSamples);
   const openAuthModal = useBoardStore((s) => s.openAuthModal);
+  const joinBoardByCode = useBoardStore((s) => s.joinBoardByCode);
 
   const isOpen = openPopover === 'boards';
   const isReadOnly = myRole === 'viewer' && !isGuestPreview;
   const [titleDraft, setTitleDraft] = useState(boardTitle);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  const handleJoinCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = joinCodeInput.trim();
+    if (!cleaned) {
+      setJoinError('Enter an 8-character code.');
+      return;
+    }
+    setJoinError(null);
+    setJoining(true);
+    const res = await joinBoardByCode(cleaned);
+    setJoining(false);
+    if (!res.ok) {
+      setJoinError(res.error ?? 'Could not join with that code.');
+      return;
+    }
+    setJoinCodeInput('');
+  };
 
   useEffect(() => {
     setTitleDraft(boardTitle);
@@ -343,6 +366,53 @@ export function BoardSwitcherPill() {
             </div>
           ) : (
             <>
+              {/* Join shared board with code */}
+              <form onSubmit={(e) => void handleJoinCode(e)} className="mb-3">
+                <label
+                  htmlFor="join-code-input"
+                  className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider"
+                  style={{ color: 'var(--color-ink-subtle)' }}
+                >
+                  <Hash size={12} aria-hidden="true" />
+                  Join with code
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    id="join-code-input"
+                    type="text"
+                    value={joinCodeInput}
+                    maxLength={12}
+                    placeholder="K4M9-P2X7"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    onChange={(e) => {
+                      setJoinCodeInput(e.target.value.toUpperCase());
+                      if (joinError) setJoinError(null);
+                    }}
+                    className="min-w-0 flex-1 rounded-lg px-2.5 py-1.5 font-mono text-xs uppercase tracking-wider outline-none"
+                    style={{
+                      backgroundColor: 'var(--color-canvas)',
+                      border: '1px solid var(--color-border-strong)',
+                      color: 'var(--color-ink)',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={joining}
+                    className="min-h-[34px] shrink-0 rounded-lg px-3 text-xs font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
+                    style={{ backgroundColor: 'var(--color-ink)', color: 'var(--color-on-ink)' }}
+                  >
+                    {joining ? '…' : 'Join'}
+                  </button>
+                </div>
+                {joinError && (
+                  <p role="alert" className="mt-1 mb-0 text-[11px]" style={{ color: 'var(--color-error)' }}>
+                    {joinError}
+                  </p>
+                )}
+              </form>
+
               <div className="mb-2 flex items-center justify-between">
                 <span
                   className="text-xs font-semibold uppercase tracking-wider"

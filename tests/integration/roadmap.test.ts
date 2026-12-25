@@ -507,4 +507,104 @@ describe('Vision Board 2027 roadmap features', () => {
     expect(badJson.code).toBe('VALIDATION_ERROR');
     expect(badJson.message.startsWith('[')).toBe(false);
   });
+
+  it('supports short shareable join codes (editor & viewer), case-insensitive lookup, namespace isolation, and revoke', async () => {
+    const ownerRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'codeowner@example.com',
+        password: 'password123',
+        displayName: 'Code Owner',
+      }),
+    });
+    expect(ownerRes.status).toBe(201);
+    const ownerCookie = extractCookie(ownerRes.headers.get('set-cookie') ?? undefined);
+    const { initialBoardId: boardId } = (await ownerRes.json()) as { initialBoardId: string };
+
+    const guestRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'codeguest@example.com',
+        password: 'password123',
+        displayName: 'Code Guest',
+      }),
+    });
+    expect(guestRes.status).toBe(201);
+    const guestCookie = extractCookie(guestRes.headers.get('set-cookie') ?? undefined);
+
+    // Generate a view-only join code
+    const genRes = await fetch(`${baseUrl}/api/boards/${boardId}/invites`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'code', role: 'viewer' }),
+    });
+    expect(genRes.status).toBe(201);
+    const genJson = (await genRes.json()) as {
+      status: string;
+      code: string;
+      invite: { id: string; role: string; joinCode: string };
+    };
+    expect(genJson.status).toBe('code');
+    expect(genJson.code).toMatch(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/);
+    expect(genJson.invite.role).toBe('viewer');
+
+    // Owner sees joinCode in pendingInvites list
+    const membersRes = await fetch(`${baseUrl}/api/boards/${boardId}/members`, {
+      headers: { Cookie: ownerCookie },
+    });
+    const membersJson = (await membersRes.json()) as {
+      pendingInvites: Array<{ id: string; joinCode?: string }>;
+    };
+    expect(membersJson.pendingInvites.find((i) => i.id === genJson.invite.id)?.joinCode).toBe(
+      genJson.code,
+    );
+
+    // Code cannot be redeemed through the link accept endpoint (namespace isolation)
+    const crossRes = await fetch(`${baseUrl}/api/invites/accept`, {
+      method: 'POST',
+      headers: { Cookie: guestCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: genJson.code.replace('-', '') }),
+    });
+    expect(crossRes.status).toBe(404);
+
+    // Redeem with lowercase + space formatting
+    const messyCode = `${genJson.code.slice(0, 4).toLowerCase()} ${genJson.code.slice(5).toLowerCase()}`;
+    const joinRes = await fetch(`${baseUrl}/api/invites/join-code`, {
+      method: 'POST',
+      headers: { Cookie: guestCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: messyCode }),
+    });
+    expect(joinRes.status).toBe(200);
+    expect(((await joinRes.json()) as { boardId: string }).boardId).toBe(boardId);
+
+    // Joined user has viewer (read-only) access
+    expect((await fetch(`${baseUrl}/api/boards/${boardId}`, { headers: { Cookie: guestCookie } })).status).toBe(200);
+    expect(
+      (
+        await fetch(`${baseUrl}/api/boards/${boardId}`, {
+          method: 'PATCH',
+          headers: { Cookie: guestCookie, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'Blocked' }),
+        })
+      ).status,
+    ).toBe(403);
+
+    // Revoking code immediately prevents future joins
+    expect(
+      (
+        await fetch(`${baseUrl}/api/boards/${boardId}/invites/${genJson.invite.id}`, {
+          method: 'DELETE',
+          headers: { Cookie: ownerCookie },
+        })
+      ).status,
+    ).toBe(200);
+    const afterRevoke = await fetch(`${baseUrl}/api/invites/join-code`, {
+      method: 'POST',
+      headers: { Cookie: guestCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: genJson.code }),
+    });
+    expect(afterRevoke.status).toBe(404);
+  });
 });

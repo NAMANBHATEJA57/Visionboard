@@ -162,6 +162,7 @@ export interface BoardInvite {
   expiresAt: number;
   createdAt: number;
   shareToken?: string;
+  joinCode?: string;
 }
 
 export interface CollaboratorPresence {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Link as LinkIcon, LockSimple, Trash } from '@phosphor-icons/react';
+import { Check, Copy, Hash, Link as LinkIcon, LockSimple, Trash } from '@phosphor-icons/react';
 import { api } from '@/lib/api';
 import type { BoardInvite, BoardMember } from '@shared/types';
 import { useBoardStore } from '@/store/useBoardStore';
@@ -19,20 +19,26 @@ export function ShareModal() {
 
   const [members, setMembers] = useState<BoardMember[]>([]);
   const [pendingInvites, setPendingInvites] = useState<BoardInvite[]>([]);
+  const [inviteMode, setInviteMode] = useState<'link' | 'code'>('link');
   const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
   const [creating, setCreating] = useState(false);
   const [errors, setErrors] = useState<FormErrorItem[]>([]);
   const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
   const [lastInviteId, setLastInviteId] = useState<string | null>(null);
   const [lastInviteRole, setLastInviteRole] = useState<'editor' | 'viewer'>('editor');
-  const [copied, setCopied] = useState(false);
+  const [lastJoinCode, setLastJoinCode] = useState<string | null>(null);
+  const [lastCodeId, setLastCodeId] = useState<string | null>(null);
+  const [lastCodeRole, setLastCodeRole] = useState<'editor' | 'viewer'>('editor');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !boardId) return;
     setErrors([]);
     setLastInviteUrl(null);
     setLastInviteId(null);
-    setCopied(false);
+    setLastJoinCode(null);
+    setLastCodeId(null);
+    setCopiedKey(null);
     void api
       .listMembers(boardId)
       .then((res) => {
@@ -47,11 +53,19 @@ export function ShareModal() {
 
   const onlineUserIds = new Set(presence.map((p) => p.userId));
 
+  const copyText = async (value: string, key: string, toastText?: string) => {
+    await navigator.clipboard.writeText(value).catch(() => {});
+    setCopiedKey(key);
+    if (toastText) showToast(toastText, 'success');
+    window.setTimeout(() => {
+      setCopiedKey((cur) => (cur === key ? null : cur));
+    }, 2000);
+  };
+
   const handleCreateLink = async () => {
     if (!boardId) return;
     setErrors([]);
     setCreating(true);
-    setCopied(false);
     try {
       const res = await api.createInviteLink(boardId, inviteRole);
       setPendingInvites((prev) => [res.invite, ...prev]);
@@ -59,30 +73,34 @@ export function ShareModal() {
       setLastInviteUrl(fullUrl);
       setLastInviteId(res.invite.id);
       setLastInviteRole(inviteRole);
-      try {
-        await navigator.clipboard.writeText(fullUrl);
-        setCopied(true);
-        showToast('Invite link created & copied', 'success');
-        window.setTimeout(() => setCopied(false), 2000);
-      } catch {
-        showToast('Invite link created — click Copy to share', 'success');
-      }
+      await copyText(fullUrl, 'link', 'Invite link created & copied');
     } catch (err) {
       setErrors([
-        {
-          message: err instanceof Error ? err.message : 'Could not create invite link.',
-        },
+        { message: err instanceof Error ? err.message : 'Could not create invite link.' },
       ]);
     } finally {
       setCreating(false);
     }
   };
 
-  const handleCopy = async () => {
-    if (!lastInviteUrl) return;
-    await navigator.clipboard.writeText(lastInviteUrl).catch(() => {});
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
+  const handleCreateCode = async () => {
+    if (!boardId) return;
+    setErrors([]);
+    setCreating(true);
+    try {
+      const res = await api.createJoinCode(boardId, inviteRole);
+      setPendingInvites((prev) => [res.invite, ...prev]);
+      setLastJoinCode(res.code);
+      setLastCodeId(res.invite.id);
+      setLastCodeRole(inviteRole);
+      await copyText(res.code, 'code', `Join code ${res.code} copied`);
+    } catch (err) {
+      setErrors([
+        { message: err instanceof Error ? err.message : 'Could not generate join code.' },
+      ]);
+    } finally {
+      setCreating(false);
+    }
   };
 
   const handleRoleChange = async (member: BoardMember, nextRole: 'editor' | 'viewer') => {
@@ -121,9 +139,13 @@ export function ShareModal() {
         setLastInviteUrl(null);
         setLastInviteId(null);
       }
-      showToast('Invite link revoked', 'info');
+      if (lastCodeId === inv.id) {
+        setLastJoinCode(null);
+        setLastCodeId(null);
+      }
+      showToast(inv.invitedEmail === '*code' ? 'Join code revoked' : 'Invite link revoked', 'info');
     } catch {
-      showToast('Could not revoke link.', 'error');
+      showToast('Could not revoke invite.', 'error');
     }
   };
 
@@ -135,19 +157,45 @@ export function ShareModal() {
       open={open}
       onClose={() => setShareOpen(false)}
       title={`Share “${boardTitle}”`}
-      description="Boards are private by default. Only people you share an invite link with can join."
+      description="Boards are private by default. Invite collaborators with a link or a short join code."
     >
       <ErrorSummary errors={errors} />
 
       {myRole === 'owner' ? (
         <div className="mb-5">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span
-              className="text-xs font-semibold uppercase tracking-wider"
-              style={{ color: 'var(--color-ink-subtle)' }}
+          {/* Invite method & access role row */}
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label="Invite method"
+              className="flex rounded-full p-0.5"
+              style={{ backgroundColor: 'var(--color-canvas)', border: '1px solid var(--color-border)' }}
             >
-              Invite with a link
-            </span>
+              {(
+                [
+                  { id: 'link', label: 'Link', icon: <LinkIcon size={13} aria-hidden="true" /> },
+                  { id: 'code', label: 'Code', icon: <Hash size={13} aria-hidden="true" /> },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={inviteMode === m.id}
+                  onClick={() => setInviteMode(m.id)}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors"
+                  style={{
+                    backgroundColor: inviteMode === m.id ? 'var(--color-paper)' : 'transparent',
+                    color: inviteMode === m.id ? 'var(--color-ink)' : 'var(--color-ink-muted)',
+                    boxShadow: inviteMode === m.id ? '0 1px 2px rgba(46,42,38,0.08)' : 'none',
+                  }}
+                >
+                  {m.icon}
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
             <div
               role="group"
               aria-label="Invite access level"
@@ -172,46 +220,112 @@ export function ShareModal() {
             </div>
           </div>
 
-          {lastInviteUrl ? (
+          {inviteMode === 'link' ? (
+            lastInviteUrl ? (
+              <div
+                className="rounded-xl p-3"
+                style={{ backgroundColor: 'var(--color-pastel-sage)', color: 'var(--color-ink)' }}
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={lastInviteUrl}
+                    aria-label="Shareable invite link"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="min-w-0 flex-1 rounded-lg bg-white/90 px-2.5 py-2 text-xs outline-none"
+                    style={{ color: 'var(--color-ink)' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void copyText(lastInviteUrl, 'link')}
+                    className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white"
+                    style={{ backgroundColor: 'var(--color-accent-sage)' }}
+                  >
+                    {copiedKey === 'link' ? (
+                      <Check size={14} aria-hidden="true" />
+                    ) : (
+                      <Copy size={14} aria-hidden="true" />
+                    )}
+                    {copiedKey === 'link' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <div
+                  className="mt-2 flex items-center justify-between gap-2 text-[11px]"
+                  style={{ color: 'var(--color-ink-muted)' }}
+                >
+                  <span>
+                    {lastInviteRole === 'viewer' ? 'View-only link' : 'Editor link'} · Expires in 7 days
+                  </span>
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() => void handleCreateLink()}
+                    className="shrink-0 font-semibold underline"
+                    style={{ color: 'var(--color-ink)' }}
+                  >
+                    New link
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={creating}
+                onClick={() => void handleCreateLink()}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
+                style={{ backgroundColor: 'var(--color-ink)', color: 'var(--color-on-ink)' }}
+              >
+                <LinkIcon size={17} weight="bold" aria-hidden="true" />
+                {creating
+                  ? 'Creating invite link…'
+                  : inviteRole === 'viewer'
+                    ? 'Create view-only link'
+                    : 'Create editor invite link'}
+              </button>
+            )
+          ) : lastJoinCode ? (
             <div
               className="rounded-xl p-3"
-              style={{
-                backgroundColor: 'var(--color-pastel-sage)',
-                color: 'var(--color-ink)',
-              }}
+              style={{ backgroundColor: 'var(--color-pastel-lavender)', color: 'var(--color-ink)' }}
             >
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={lastInviteUrl}
-                  aria-label="Shareable invite link"
-                  onFocus={(e) => e.currentTarget.select()}
-                  className="min-w-0 flex-1 rounded-lg bg-white/90 px-2.5 py-2 text-xs outline-none"
+              <div className="flex items-center justify-between gap-3">
+                <span
+                  aria-label={`Join code ${lastJoinCode}`}
+                  className="select-all font-mono text-xl font-bold tracking-[0.16em]"
                   style={{ color: 'var(--color-ink)' }}
-                />
+                >
+                  {lastJoinCode}
+                </span>
                 <button
                   type="button"
-                  onClick={() => void handleCopy()}
+                  onClick={() => void copyText(lastJoinCode, 'code')}
                   className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white"
-                  style={{ backgroundColor: 'var(--color-accent-sage)' }}
+                  style={{ backgroundColor: 'var(--color-accent-lavender)' }}
                 >
-                  {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                  {copied ? 'Copied' : 'Copy'}
+                  {copiedKey === 'code' ? (
+                    <Check size={14} aria-hidden="true" />
+                  ) : (
+                    <Copy size={14} aria-hidden="true" />
+                  )}
+                  {copiedKey === 'code' ? 'Copied' : 'Copy'}
                 </button>
               </div>
-              <div className="mt-2 flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--color-ink-muted)' }}>
+              <div
+                className="mt-2 flex items-center justify-between gap-2 text-[11px]"
+                style={{ color: 'var(--color-ink-muted)' }}
+              >
                 <span>
-                  {lastInviteRole === 'viewer' ? 'View-only link' : 'Editor link'} · Expires in 7 days
+                  {lastCodeRole === 'viewer' ? 'View-only code' : 'Editor code'} · Enter in board menu → Join
                 </span>
                 <button
                   type="button"
                   disabled={creating}
-                  onClick={() => void handleCreateLink()}
+                  onClick={() => void handleCreateCode()}
                   className="shrink-0 font-semibold underline"
                   style={{ color: 'var(--color-ink)' }}
                 >
-                  New link
+                  New code
                 </button>
               </div>
             </div>
@@ -219,16 +333,16 @@ export function ShareModal() {
             <button
               type="button"
               disabled={creating}
-              onClick={() => void handleCreateLink()}
+              onClick={() => void handleCreateCode()}
               className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
               style={{ backgroundColor: 'var(--color-ink)', color: 'var(--color-on-ink)' }}
             >
-              <LinkIcon size={17} weight="bold" aria-hidden="true" />
+              <Hash size={17} weight="bold" aria-hidden="true" />
               {creating
-                ? 'Creating invite link…'
+                ? 'Generating code…'
                 : inviteRole === 'viewer'
-                  ? 'Create view-only link'
-                  : 'Create editor invite link'}
+                  ? 'Generate view-only code'
+                  : 'Generate editor join code'}
             </button>
           )}
         </div>
@@ -238,7 +352,7 @@ export function ShareModal() {
           style={{ backgroundColor: 'var(--color-canvas)', color: 'var(--color-ink-muted)' }}
         >
           <LockSimple size={16} aria-hidden="true" className="shrink-0" />
-          Only the board owner can create invite links or remove collaborators.
+          Only the board owner can create invite links, join codes, or remove collaborators.
         </div>
       )}
 
@@ -344,54 +458,75 @@ export function ShareModal() {
         </ul>
       </div>
 
-      {/* Active invite links */}
+      {/* Active invite links & join codes */}
       {myRole === 'owner' && pendingInvites.length > 0 && (
         <div className="mt-4">
           <h3
             className="mb-2 text-xs font-semibold uppercase tracking-wider"
             style={{ color: 'var(--color-ink-subtle)' }}
           >
-            Active invite links ({pendingInvites.length})
+            Active invites ({pendingInvites.length})
           </h3>
           <ul className="m-0 list-none space-y-1.5 p-0">
-            {pendingInvites.map((inv) => (
-              <li
-                key={inv.id}
-                className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs"
-                style={{
-                  backgroundColor: 'var(--color-pastel-cream)',
-                  color: 'var(--color-ink)',
-                }}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize"
-                    style={{
-                      backgroundColor:
-                        inv.role === 'viewer'
-                          ? 'var(--color-pastel-mist)'
-                          : 'var(--color-pastel-lavender)',
-                      color: 'var(--color-ink)',
-                    }}
-                  >
-                    {inv.role}
-                  </span>
-                  <span className="truncate font-medium">
-                    {inv.invitedEmail === '*'
-                      ? `Shareable link · expires ${formatExpiry(inv.expiresAt)}`
-                      : inv.invitedEmail}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleRevokeInvite(inv)}
-                  className="shrink-0 font-semibold underline"
-                  style={{ color: 'var(--color-error)' }}
+            {pendingInvites.map((inv) => {
+              const isCode = inv.invitedEmail === '*code';
+              return (
+                <li
+                  key={inv.id}
+                  className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs"
+                  style={{
+                    backgroundColor: 'var(--color-pastel-cream)',
+                    color: 'var(--color-ink)',
+                  }}
                 >
-                  Revoke
-                </button>
-              </li>
-            ))}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize"
+                      style={{
+                        backgroundColor:
+                          inv.role === 'viewer'
+                            ? 'var(--color-pastel-mist)'
+                            : 'var(--color-pastel-lavender)',
+                        color: 'var(--color-ink)',
+                      }}
+                    >
+                      {inv.role}
+                    </span>
+                    {isCode && inv.joinCode ? (
+                      <span className="truncate font-mono font-bold tracking-wider">
+                        {inv.joinCode}
+                      </span>
+                    ) : (
+                      <span className="truncate font-medium">
+                        {inv.invitedEmail === '*'
+                          ? `Link · expires ${formatExpiry(inv.expiresAt)}`
+                          : inv.invitedEmail}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {isCode && inv.joinCode && (
+                      <button
+                        type="button"
+                        onClick={() => void copyText(inv.joinCode!, inv.id, `Copied ${inv.joinCode}`)}
+                        className="font-semibold underline"
+                        style={{ color: 'var(--color-ink)' }}
+                      >
+                        {copiedKey === inv.id ? 'Copied' : 'Copy'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleRevokeInvite(inv)}
+                      className="font-semibold underline"
+                      style={{ color: 'var(--color-error)' }}
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

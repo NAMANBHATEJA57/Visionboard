@@ -163,6 +163,21 @@ export const api = {
       },
     ),
 
+  createJoinCode: (boardId: string, role: 'editor' | 'viewer' = 'editor') =>
+    request<{ status: 'code'; invite: BoardInvite; code: string }>(
+      `/api/boards/${encodeURIComponent(boardId)}/invites`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'code', role }),
+      },
+    ),
+
+  joinWithCode: (code: string) =>
+    request<{ boardId: string; title: string }>('/api/invites/join-code', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+
   updateMemberRole: (boardId: string, memberUserId: string, role: 'editor' | 'viewer') =>
     request<{ ok: boolean; members: BoardMember[] }>(
       `/api/boards/${encodeURIComponent(boardId)}/members/${encodeURIComponent(memberUserId)}`,

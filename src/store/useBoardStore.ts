@@ -116,6 +116,7 @@ interface BoardStoreState {
   signOut: () => Promise<void>;
   dismissRevokedNotice: () => Promise<void>;
   tryAcceptInviteToken: (token: string) => Promise<void>;
+  joinBoardByCode: (code: string) => Promise<{ ok: boolean; error?: string }>;
 
   // UI state setters
   setSelectedId: (id: string | null) => void;
@@ -774,6 +775,22 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         get().showToast(err instanceof Error ? err.message : 'Invite could not be accepted.', 'error');
         const boards = get().boards;
         if (boards[0]) await get().loadBoard(boards[0].id);
+      }
+    },
+
+    joinBoardByCode: async (code: string) => {
+      try {
+        const joined = await api.joinWithCode(code);
+        const { boards } = await api.listBoards();
+        set({ boards, openPopover: 'none' });
+        await get().loadBoard(joined.boardId);
+        get().showToast(`Joined "${joined.title}"`, 'success');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Could not join with that code.',
+        };
       }
     },
 

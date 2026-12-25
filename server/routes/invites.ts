@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
@@ -9,9 +10,31 @@ import type { ServerConfig } from '../env.js';
 import { getBoardRole, listBoardMembers } from '../services/boardService.js';
 import type { CollaborationHub } from '../ws/hub.js';
 
+const JOIN_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+function generateJoinCode(): { formatted: string; normalized: string } {
+  const bytes = crypto.randomBytes(8);
+  let chars = '';
+  for (let i = 0; i < 8; i++) {
+    chars += JOIN_CODE_ALPHABET[bytes[i] % JOIN_CODE_ALPHABET.length];
+  }
+  return {
+    normalized: chars,
+    formatted: `${chars.slice(0, 4)}-${chars.slice(4, 8)}`,
+  };
+}
+
+function normalizeJoinCode(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
 const inviteSchema = z.union([
   z.object({
     mode: z.literal('link'),
+    role: z.enum(['editor', 'viewer']).optional(),
+  }),
+  z.object({
+    mode: z.literal('code'),
     role: z.enum(['editor', 'viewer']).optional(),
   }),
   z.object({
@@ -40,6 +63,7 @@ export function registerInviteRoutes(
               id: boardInvites.id,
               boardId: boardInvites.boardId,
               invitedEmail: boardInvites.invitedEmail,
+              shareTokenPlain: boardInvites.shareTokenPlain,
               role: boardInvites.role,
               status: boardInvites.status,
               expiresAt: boardInvites.expiresAt,
@@ -48,6 +72,16 @@ export function registerInviteRoutes(
             .from(boardInvites)
             .where(and(eq(boardInvites.boardId, req.params.boardId), eq(boardInvites.status, 'pending')))
             .all()
+            .map((row) => ({
+              id: row.id,
+              boardId: row.boardId,
+              invitedEmail: row.invitedEmail,
+              role: row.role,
+              status: row.status,
+              expiresAt: row.expiresAt,
+              createdAt: row.createdAt,
+              joinCode: row.invitedEmail === '*code' ? (row.shareTokenPlain ?? undefined) : undefined,
+            }))
         : [];
 
     return { members, pendingInvites, myRole: role };
@@ -77,6 +111,54 @@ export function registerInviteRoutes(
       }
 
       const now = Date.now();
+
+      // Shareable code mode: short 8-char human-friendly code (XXXX-XXXX) hashed with 'code:' prefix
+      if ('mode' in parsed.data && parsed.data.mode === 'code') {
+        const inviteRole = parsed.data.role === 'viewer' ? 'viewer' : 'editor';
+        const inviteId = nanoid(12);
+        const expiresAt = now + 1000 * 60 * 60 * 24 * 7; // 7 days
+
+        let generated = generateJoinCode();
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const collision = db
+            .select({ id: boardInvites.id })
+            .from(boardInvites)
+            .where(eq(boardInvites.tokenHash, hashToken(`code:${generated.normalized}`)))
+            .get();
+          if (!collision) break;
+          generated = generateJoinCode();
+        }
+
+        db.insert(boardInvites)
+          .values({
+            id: inviteId,
+            boardId: req.params.boardId,
+            invitedEmail: '*code',
+            tokenHash: hashToken(`code:${generated.normalized}`),
+            shareTokenPlain: generated.formatted,
+            invitedBy: user.id,
+            role: inviteRole,
+            status: 'pending',
+            expiresAt,
+            createdAt: now,
+          })
+          .run();
+
+        return reply.status(201).send({
+          status: 'code',
+          invite: {
+            id: inviteId,
+            boardId: req.params.boardId,
+            invitedEmail: '*code',
+            role: inviteRole,
+            status: 'pending',
+            expiresAt,
+            createdAt: now,
+            joinCode: generated.formatted,
+          },
+          code: generated.formatted,
+        });
+      }
 
       // Shareable link mode: any signed-in user with this secret link can join until revoked/expired
       if ('mode' in parsed.data) {
@@ -253,6 +335,66 @@ export function registerInviteRoutes(
     const board = db.select({ id: boards.id, title: boards.title }).from(boards).where(eq(boards.id, invite.boardId)).get();
     return { boardId: invite.boardId, title: board?.title ?? 'Shared board' };
   });
+
+  app.post(
+    '/api/invites/join-code',
+    { config: { rateLimit: { max: 15, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const user = getCurrentUser(db, config, req);
+      if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+
+      const parsed = z.object({ code: z.string().trim().min(4).max(32) }).safeParse(req.body);
+      if (!parsed.success) {
+        return reply.status(400).send({
+          code: 'VALIDATION_ERROR',
+          message: 'Enter an 8-character join code (like K4M9-P2X7).',
+        });
+      }
+
+      const normalized = normalizeJoinCode(parsed.data.code);
+      if (normalized.length !== 8) {
+        return reply.status(400).send({
+          code: 'INVALID_CODE_FORMAT',
+          message: 'Join codes are 8 characters (like K4M9-P2X7).',
+        });
+      }
+
+      const tokenHash = hashToken(`code:${normalized}`);
+      const invite = db.select().from(boardInvites).where(eq(boardInvites.tokenHash, tokenHash)).get();
+      if (
+        !invite ||
+        invite.invitedEmail !== '*code' ||
+        invite.status !== 'pending' ||
+        invite.expiresAt < Date.now()
+      ) {
+        return reply.status(404).send({
+          code: 'INVITE_INVALID',
+          message: 'That join code is invalid, expired, or has been revoked.',
+        });
+      }
+
+      const existing = getBoardRole(db, invite.boardId, user.id);
+      if (!existing) {
+        db.insert(boardMembers)
+          .values({
+            boardId: invite.boardId,
+            userId: user.id,
+            role: invite.role === 'viewer' ? 'viewer' : 'editor',
+            invitedBy: invite.invitedBy,
+            createdAt: Date.now(),
+          })
+          .run();
+        hub.broadcastPresence(invite.boardId);
+      }
+
+      const board = db
+        .select({ id: boards.id, title: boards.title })
+        .from(boards)
+        .where(eq(boards.id, invite.boardId))
+        .get();
+      return { boardId: invite.boardId, title: board?.title ?? 'Shared board' };
+    },
+  );
 
   app.delete<{ Params: { boardId: string; inviteId: string } }>(
     '/api/boards/:boardId/invites/:inviteId',
