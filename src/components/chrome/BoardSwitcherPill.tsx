@@ -186,7 +186,7 @@ export function BoardSwitcherPill() {
   return (
     <div
       ref={wrapRef}
-      className="fixed top-3 left-3 sm:top-4 sm:left-4"
+      className="safe-top-bar safe-left-edge lg-safe-top lg-safe-left fixed"
       style={{ zIndex: isOpen ? 'var(--z-popover)' : 'var(--z-chrome)' }}
     >
       <button
@@ -195,7 +195,7 @@ export function BoardSwitcherPill() {
         aria-haspopup="dialog"
         aria-label={`Board menu: ${boardTitle}`}
         onClick={() => setOpenPopover(isOpen ? 'none' : 'boards')}
-        className="floating-panel flex h-11 max-w-[200px] items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors hover:bg-white sm:max-w-[260px]"
+        className="floating-panel flex h-11 max-w-[156px] items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors hover:bg-white sm:max-w-[240px] sm:gap-2 sm:px-3.5"
         style={{ color: 'var(--color-ink)' }}
       >
         <span
@@ -217,7 +217,7 @@ export function BoardSwitcherPill() {
         <div
           role="dialog"
           aria-label="Manage boards"
-          className="popover-enter modal-scroll mt-2 max-h-[75dvh] w-[300px] rounded-2xl p-3 sm:w-[322px]"
+          className="popover-enter modal-scroll mt-2 max-h-[75dvh] w-[min(322px,calc(100vw-24px))] rounded-2xl p-3"
           style={{
             backgroundColor: 'var(--color-paper)',
             border: '1px solid var(--color-border)',

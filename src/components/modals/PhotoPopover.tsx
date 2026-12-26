@@ -191,7 +191,7 @@ export function PhotoPopover({ getViewportCenter, onClose }: PhotoPopoverProps) 
     <div
       role="dialog"
       aria-label="Add photo"
-      className="popover-enter fixed bottom-[76px] left-1/2 w-[min(340px,calc(100vw-24px))] -translate-x-1/2 rounded-2xl p-4 md:absolute md:bottom-auto md:top-0 md:left-14 md:w-[320px] md:translate-x-0"
+      className="popover-enter modal-scroll above-mobile-dock fixed left-1/2 max-h-[calc(100dvh-160px)] w-[min(340px,calc(100vw-24px))] -translate-x-1/2 rounded-2xl p-4 lg:absolute lg:bottom-auto lg:top-0 lg:left-14 lg:max-h-[80dvh] lg:w-[320px] lg:translate-x-0"
       style={{
         backgroundColor: 'var(--color-paper)',
         border: '1px solid var(--color-border)',

@@ -120,6 +120,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const fittedBoardRef = useRef<string | null>(null);
+  const hasManualCameraRef = useRef(false);
 
   const [viewport, setViewport] = useState<ViewportState>({ x: 0, y: 0, zoom: 1 });
   const viewportRef = useRef(viewport);
@@ -189,19 +190,21 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     if (!el) return;
     const activeItems = useBoardStore.getState().items.filter((i) => !i.deletedAt);
     const bounds = computeContentBounds(activeItems, 68);
-    const isNarrow = el.clientWidth < 768;
-    const insets = isNarrow
-      ? { top: 108, right: 16, bottom: 92, left: 16 }
-      : { top: 68, right: 56, bottom: 76, left: 88 };
+    // Match the < 1024px (lg:) breakpoint so phones & portrait iPads leave room for bottom dock + status strip
+    const isCompact = el.clientWidth < 1024;
+    const insets = isCompact
+      ? { top: 118, right: 16, bottom: 96, left: 16 }
+      : { top: 72, right: 56, bottom: 80, left: 88 };
     updateViewport(fitBoundsToViewport(bounds, el.clientWidth, el.clientHeight, insets));
   }, [updateViewport]);
 
-  // Fit automatically only when switching to a board that already has items
+  // Fit automatically when switching to a board that already has items
   useEffect(() => {
     if (authLoading) return;
     const key = isGuestPreview ? 'guest' : boardId;
     if (!key || fittedBoardRef.current === key) return;
     fittedBoardRef.current = key;
+    hasManualCameraRef.current = false;
     if (items.length > 0) {
       fitBoard();
     } else {
@@ -209,10 +212,31 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     }
   }, [authLoading, boardId, isGuestPreview, items.length, fitBoard, updateViewport]);
 
+  // Re-fit smoothly on iPad/phone orientation change or window resize until user manually pans/zooms
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let timer: number | null = null;
+    const ro = new ResizeObserver(() => {
+      if (hasManualCameraRef.current) return;
+      if (useBoardStore.getState().items.length === 0) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!hasManualCameraRef.current) fitBoard();
+      }, 80);
+    });
+    ro.observe(el);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      ro.disconnect();
+    };
+  }, [fitBoard]);
+
   const zoomAtCenter = useCallback(
     (factor: number) => {
       const el = containerRef.current;
       if (!el) return;
+      hasManualCameraRef.current = true;
       setFollowingClientId(null);
       updateViewport(
         zoomAroundPoint(viewportRef.current, el.clientWidth / 2, el.clientHeight / 2, viewportRef.current.zoom * factor),
@@ -238,6 +262,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       updateViewport(zoomAroundPoint(viewportRef.current, el.clientWidth / 2, el.clientHeight / 2, 1));
     },
     fitBoard: () => {
+      hasManualCameraRef.current = false;
       setFollowingClientId(null);
       fitBoard();
     },
@@ -249,6 +274,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      hasManualCameraRef.current = true;
       if (useBoardStore.getState().followingClientId) {
         setFollowingClientId(null);
       }
@@ -656,8 +682,11 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
         if (pointersRef.current.size >= 2) return;
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
-        if (Math.hypot(dx, dy) > 3 && useBoardStore.getState().followingClientId) {
-          setFollowingClientId(null);
+        if (Math.hypot(dx, dy) > 3) {
+          hasManualCameraRef.current = true;
+          if (useBoardStore.getState().followingClientId) {
+            setFollowingClientId(null);
+          }
         }
         updateViewport({
           ...startVp,
@@ -700,6 +729,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
 
     // Pinch zoom + simultaneous two-finger pan
     if (pointersRef.current.size === 2 && pinchStateRef.current) {
+      hasManualCameraRef.current = true;
       const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
       const midX = (pts[0].x + pts[1].x) / 2;
@@ -909,7 +939,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       {!isReadOnly && activeTool === 'draw' && (
         <div
           data-export-ignore="true"
-          className="fixed top-16 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm"
+          className="safe-top-bar fixed left-1/2 flex -translate-x-1/2 translate-y-[52px] items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm lg:translate-y-0"
           style={{
             zIndex: 'var(--z-chrome)',
             backgroundColor: 'var(--color-ink)',

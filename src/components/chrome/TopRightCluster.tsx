@@ -45,7 +45,7 @@ export function TopRightCluster() {
 
   return (
     <div
-      className="fixed top-3 right-3 flex items-center gap-2 sm:top-4 sm:right-4"
+      className="safe-top-bar safe-right-edge lg-safe-top lg-safe-right fixed flex items-center gap-1.5 sm:gap-2"
       style={{ zIndex: openPopover === 'account' ? 'var(--z-popover)' : 'var(--z-chrome)' }}
     >
       {/* Active viewers stack (click collaborator avatar to jump to their spot) */}
@@ -95,7 +95,7 @@ export function TopRightCluster() {
         type="button"
         onClick={() => setExportOpen(true)}
         aria-label="Export vision board"
-        className="floating-panel flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors hover:bg-white sm:px-3.5"
+        className="floating-panel flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-semibold transition-colors hover:bg-white sm:px-3.5"
         style={{ color: 'var(--color-ink)' }}
       >
         <DownloadSimple size={18} weight="regular" aria-hidden="true" />
@@ -122,7 +122,7 @@ export function TopRightCluster() {
             type="button"
             onClick={() => setShareOpen(true)}
             aria-label="Share and collaborate"
-            className="flex h-11 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90"
+            className="flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-semibold shadow-sm transition-opacity hover:opacity-90 sm:px-3.5"
             style={{
               backgroundColor: 'var(--color-ink)',
               color: 'var(--color-on-ink)',

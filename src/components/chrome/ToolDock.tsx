@@ -17,9 +17,9 @@ interface ToolDockProps {
 
 /**
  * Responsive tool dock:
- * - Desktop / tablet landscape (>= 768px): compact vertical pill on left edge
- * - Mobile / narrow portrait (< 768px): compact horizontal bottom dock with safe-area padding
- * Always max 5 primary controls, 44x44px hit targets, 8px gaps (gap-2).
+ * - Laptops, desktops & iPad landscape (>= 1024px): compact vertical pill on left edge
+ * - Phones & iPad portrait (< 1024px): compact horizontal bottom dock with safe-area padding
+ * Always max 5 primary controls, 44x44px hit targets.
  */
 export function ToolDock({ getViewportCenter }: ToolDockProps) {
   const myRole = useBoardStore((s) => s.myRole);
@@ -114,7 +114,7 @@ export function ToolDock({ getViewportCenter }: ToolDockProps) {
   return (
     <div
       ref={dockRef}
-      className="mobile-dock-safe fixed left-1/2 flex -translate-x-1/2 md:top-1/2 md:bottom-auto md:left-4 md:translate-x-0 md:-translate-y-1/2"
+      className="mobile-dock-safe fixed left-1/2 flex -translate-x-1/2 lg:top-1/2 lg:bottom-auto lg:left-4 lg:translate-x-0 lg:-translate-y-1/2"
       style={{
         zIndex:
           openPopover === 'photo' || openPopover === 'doodle'
@@ -124,7 +124,7 @@ export function ToolDock({ getViewportCenter }: ToolDockProps) {
     >
       <nav
         aria-label="Collage tools"
-        className="floating-panel flex flex-row items-center gap-2 rounded-2xl p-1.5 md:flex-col"
+        className="floating-panel flex flex-row items-center gap-1.5 rounded-2xl p-1.5 sm:gap-2 lg:flex-col"
       >
         <button
           type="button"

@@ -63,7 +63,7 @@ export function BoardItemView({
       (item.type === 'image' && item.props.frameStyle === 'polaroid'));
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isReadOnly || activeTool === 'draw' || isEditing || e.button !== 0) return;
+    if (isReadOnly || activeTool === 'draw' || isEditing || e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
 
     if (e.shiftKey) {
@@ -219,6 +219,7 @@ export function BoardItemView({
   };
 
   const startResize = (handle: 'nw' | 'ne' | 'sw' | 'se', e: React.PointerEvent) => {
+    if (!e.isPrimary) return;
     e.stopPropagation();
     const startClientX = e.clientX;
     const startClientY = e.clientY;
@@ -278,6 +279,7 @@ export function BoardItemView({
   };
 
   const startRotate = (e: React.PointerEvent) => {
+    if (!e.isPrimary) return;
     e.stopPropagation();
     const rect = wrapperRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -502,6 +504,7 @@ export function BoardItemView({
                   border: '1.75px solid var(--color-selection)',
                   boxShadow: '0 1px 3px rgba(46,42,38,0.18)',
                   cursor: h.cursor,
+                  touchAction: 'none',
                 }}
               />
             ))}
@@ -522,6 +525,7 @@ export function BoardItemView({
                   border: '1.5px solid var(--color-selection)',
                   color: 'var(--color-selection)',
                   cursor: 'grab',
+                  touchAction: 'none',
                 }}
               >
                 <ArrowsClockwise size={12} weight="bold" aria-hidden="true" />

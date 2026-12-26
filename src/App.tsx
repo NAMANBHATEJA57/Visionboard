@@ -59,17 +59,17 @@ export function App() {
       />
       <ContextualToolbar />
 
-      {/* Subtle guest hint pill at bottom-center on desktop (hidden while a piece toolbar is open) */}
+      {/* Subtle guest hint pill at bottom-center on wide desktops only so it never overlaps controls */}
       {isGuestPreview && selectedIds.length === 0 && (
         <div
-          className="pointer-events-none fixed bottom-4 left-1/2 hidden -translate-x-1/2 md:block"
+          className="lg-safe-bottom pointer-events-none fixed bottom-4 left-1/2 hidden -translate-x-1/2 xl:block"
           style={{ zIndex: 'var(--z-chrome)' }}
         >
           <span
             className="floating-panel rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap"
             style={{ color: 'var(--color-ink-muted)' }}
           >
-            Double-click any note or Polaroid to edit · Sign in to save &amp; collaborate
+            Double-click to edit · Sign in to save &amp; collaborate
           </span>
         </div>
       )}
@@ -77,7 +77,7 @@ export function App() {
       {/* Calm view-only indicator for viewers */}
       {isReadOnly && (
         <div
-          className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2"
+          className="mobile-dock-safe pointer-events-none fixed left-1/2 -translate-x-1/2 lg:bottom-4"
           style={{ zIndex: 'var(--z-chrome)' }}
         >
           <span
@@ -94,7 +94,7 @@ export function App() {
       {followed && (
         <div
           data-export-ignore="true"
-          className="fixed top-16 left-1/2 -translate-x-1/2 sm:top-4"
+          className="safe-top-bar fixed left-1/2 -translate-x-1/2 translate-y-[52px] lg:translate-y-0"
           style={{ zIndex: 'var(--z-chrome)' }}
         >
           <div
@@ -136,7 +136,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="popover-enter fixed top-16 left-1/2 -translate-x-1/2 sm:top-5"
+          className="popover-enter safe-top-bar fixed left-1/2 -translate-x-1/2 translate-y-[52px] lg:translate-y-0"
           style={{ zIndex: 'var(--z-toast)' }}
         >
           <button

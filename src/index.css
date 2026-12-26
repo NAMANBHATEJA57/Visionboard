@@ -126,9 +126,50 @@
   }
 }
 
-/* Mobile bottom dock safe-area helper */
-.mobile-dock-safe {
-  bottom: max(12px, env(safe-area-inset-bottom));
+/* Mobile & notched-device safe-area helpers (layered so lg: Tailwind utilities can override cleanly) */
+@layer utilities {
+  @media (max-width: 1023.98px) {
+    .mobile-dock-safe {
+      bottom: max(12px, env(safe-area-inset-bottom));
+    }
+
+    .above-mobile-dock {
+      bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
+    }
+
+    .mobile-status-strip {
+      top: calc(max(12px, env(safe-area-inset-top)) + 50px);
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+    }
+  }
+
+  .safe-top-bar {
+    top: max(12px, env(safe-area-inset-top));
+  }
+
+  .safe-left-edge {
+    left: max(12px, env(safe-area-inset-left));
+  }
+
+  .safe-right-edge {
+    right: max(12px, env(safe-area-inset-right));
+  }
+
+  @media (min-width: 1024px) {
+    .lg-safe-top {
+      top: max(16px, env(safe-area-inset-top));
+    }
+    .lg-safe-left {
+      left: max(16px, env(safe-area-inset-left));
+    }
+    .lg-safe-right {
+      right: max(16px, env(safe-area-inset-right));
+    }
+    .lg-safe-bottom {
+      bottom: max(16px, env(safe-area-inset-bottom));
+    }
+  }
 }
 
 /* Visually hidden helper for screen readers */

@@ -64,9 +64,9 @@ export function BottomStatusBar({
 
   return (
     <>
-      {/* Desktop bottom-left floating bar */}
+      {/* Desktop / iPad landscape bottom-left floating bar */}
       <div
-        className="fixed bottom-4 left-4 hidden items-center gap-2 md:flex"
+        className="lg-safe-left lg-safe-bottom fixed bottom-4 left-4 hidden items-center gap-2 lg:flex"
         style={{ zIndex: 'var(--z-chrome)' }}
       >
         {/* Undo / Redo */}
@@ -148,54 +148,67 @@ export function BottomStatusBar({
         </div>
       </div>
 
-      {/* Mobile compact secondary strip under top pills */}
+      {/* Phone & iPad portrait compact secondary strip under top pills */}
       <div
-        className="fixed top-[62px] left-3 right-3 flex items-center justify-between gap-2 md:hidden"
+        className="mobile-status-strip fixed flex items-center justify-between gap-2 lg:hidden"
         style={{ zIndex: 'var(--z-chrome)', pointerEvents: 'none' }}
       >
-        <div className="floating-panel pointer-events-auto flex h-9 items-center gap-0.5 rounded-full p-0.5">
+        <div className="floating-panel pointer-events-auto flex h-11 items-center gap-0.5 rounded-full p-1">
           <button
             type="button"
             disabled={!canUndo}
             onClick={undo}
             aria-label="Undo"
-            className="flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-35"
+            className="flex h-9 w-9 items-center justify-center rounded-full transition-colors active:bg-black/10 disabled:opacity-35"
             style={{ color: 'var(--color-ink)' }}
           >
-            <ArrowCounterClockwise size={16} aria-hidden="true" />
+            <ArrowCounterClockwise size={17} aria-hidden="true" />
           </button>
           <button
             type="button"
             disabled={!canRedo}
             onClick={redo}
             aria-label="Redo"
-            className="flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-35"
+            className="flex h-9 w-9 items-center justify-center rounded-full transition-colors active:bg-black/10 disabled:opacity-35"
             style={{ color: 'var(--color-ink)' }}
           >
-            <ArrowClockwise size={16} aria-hidden="true" />
+            <ArrowClockwise size={17} aria-hidden="true" />
           </button>
           <span
             aria-hidden="true"
-            className="mx-0.5 h-4 w-px"
+            className="mx-0.5 h-5 w-px"
             style={{ backgroundColor: 'var(--color-border)' }}
           />
           <button
             type="button"
+            onClick={onResetZoom}
+            aria-label={`Reset zoom, currently ${pct}`}
+            className="hidden h-9 min-w-[46px] items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums transition-colors active:bg-black/10 sm:flex"
+            style={{ color: 'var(--color-ink)' }}
+          >
+            {pct}
+          </button>
+          <button
+            type="button"
             onClick={onFitBoard}
             aria-label="Fit collage to screen"
-            className="flex h-8 w-8 items-center justify-center rounded-full"
+            title="Fit to screen"
+            className="flex h-9 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-colors active:bg-black/10"
             style={{ color: 'var(--color-ink)' }}
           >
             <CornersOut size={16} aria-hidden="true" />
+            <span className="sm:inline">Fit</span>
           </button>
         </div>
 
         <div
-          className="floating-panel pointer-events-auto flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold whitespace-nowrap"
+          className="floating-panel pointer-events-auto flex h-10 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold whitespace-nowrap"
           style={{ color: statusMeta.color }}
         >
           {statusMeta.icon}
-          <span>{statusMeta.label}</span>
+          <span role="status" aria-atomic="true">
+            {statusMeta.label}
+          </span>
         </div>
       </div>
     </>

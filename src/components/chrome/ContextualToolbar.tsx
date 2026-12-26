@@ -138,14 +138,14 @@ export function ContextualToolbar() {
   if (myRole === 'viewer' && !isGuestPreview) return null;
 
   const btnBase =
-    'flex h-9 min-w-[36px] shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors hover:bg-black/5';
+    'flex h-10 min-w-[40px] shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors hover:bg-black/5 active:bg-black/10 lg:h-9 lg:min-w-[36px]';
 
   // Multi-select group alignment toolbar
   if (selectedIds.length > 1) {
     return (
       <div
         data-export-ignore="true"
-        className="fixed bottom-[76px] left-1/2 max-w-[calc(100vw-24px)] -translate-x-1/2 md:bottom-4 md:left-auto md:right-4 md:translate-x-0"
+        className="above-mobile-dock lg-safe-right lg-safe-bottom fixed left-1/2 max-w-[calc(100vw-24px)] -translate-x-1/2 lg:bottom-4 lg:left-auto lg:right-4 lg:max-w-[calc(100vw-380px)] lg:translate-x-0"
         style={{ zIndex: 'var(--z-context-bar)' }}
       >
         <div
@@ -282,7 +282,7 @@ export function ContextualToolbar() {
     <div
       ref={wrapRef}
       data-export-ignore="true"
-      className="fixed bottom-[76px] left-1/2 max-w-[calc(100vw-24px)] -translate-x-1/2 md:bottom-4 md:left-auto md:right-4 md:translate-x-0"
+      className="above-mobile-dock lg-safe-right lg-safe-bottom fixed left-1/2 max-w-[calc(100vw-24px)] -translate-x-1/2 lg:bottom-4 lg:left-auto lg:right-4 lg:max-w-[calc(100vw-380px)] lg:translate-x-0"
       style={{ zIndex: 'var(--z-context-bar)' }}
     >
       {/* Floating Style popover rendered outside horizontal scroll track */}
@@ -290,7 +290,7 @@ export function ContextualToolbar() {
         <div
           role="dialog"
           aria-label="Piece style options"
-          className="popover-enter mb-2 ml-auto w-[284px] max-w-[calc(100vw-28px)] space-y-3 rounded-2xl p-3"
+          className="popover-enter modal-scroll mx-auto mb-2 max-h-[55dvh] w-[288px] max-w-[calc(100vw-28px)] space-y-3 rounded-2xl p-3 lg:mr-0 lg:ml-auto"
           style={{
             backgroundColor: 'var(--color-paper)',
             border: '1px solid var(--color-border)',
