@@ -4,6 +4,8 @@ import { api, ApiError } from '@/lib/api';
 import { UndoStack } from '@/lib/undoStack';
 import { BoardWsClient, type WsConnectionState } from '@/lib/wsClient';
 import { buildSampleItems, SAMPLE_BOARD_TITLE } from '@shared/sampleBoard';
+import { BOARD_TEMPLATES, buildTemplateItems } from '@shared/templates';
+import { computeBoardDiff, normalizeTags } from '@shared/itemMeta';
 import type {
   BoardBackground,
   BoardItem,
@@ -11,10 +13,14 @@ import type {
   BoardRole,
   BoardSummary,
   BoardTemplateId,
+  BoardVersionDetail,
+  BoardVersionSummary,
   CollaboratorPresence,
   CreateItemInput,
   DoodleKind,
+  ItemMetaProps,
   ItemPatch,
+  ItemType,
   NoteColor,
   UserSummary,
   WsServerMessage,
@@ -23,6 +29,7 @@ import { generateKeyBetween, sortByZIndex } from '@shared/zIndex';
 
 export type SaveStatus = 'saved' | 'saving' | 'offline' | 'error' | 'guest';
 export type ActiveTool = 'select' | 'draw';
+export type ActivePanel = 'none' | 'layers' | 'search' | 'history';
 
 export interface DrawSettings {
   strokeColor: string;
@@ -72,14 +79,31 @@ interface BoardStoreState {
   activeTool: ActiveTool;
   drawSettings: DrawSettings;
   openPopover: 'none' | 'photo' | 'doodle' | 'boards' | 'account';
+  activePanel: ActivePanel;
   shareOpen: boolean;
   exportOpen: boolean;
   templateModalOpen: boolean;
+  templateModalMode: 'create' | 'apply';
   accountModalOpen: boolean;
   authModalOpen: boolean;
   authModalMode: 'login' | 'register';
   pendingInviteToken: string | null;
   revokedReason: string | null;
+
+  // Search, filter & presentation
+  searchQuery: string;
+  filterType: ItemType | 'all';
+  filterTags: string[];
+  focusTarget: { itemId: string; seq: number } | null;
+  highlightedItemId: string | null;
+  presentationMode: boolean;
+  presentationStopIndex: number;
+
+  // Version history (lean, gzipped, max 15/board; guest mode kept in memory)
+  versions: BoardVersionSummary[];
+  versionsLoading: boolean;
+  previewVersion: BoardVersionDetail | null;
+  autoSnapshotsEnabled: boolean;
 
   // History & persistence
   canUndo: boolean;
@@ -127,10 +151,35 @@ interface BoardStoreState {
   setActiveTool: (tool: ActiveTool) => void;
   setDrawSettings: (patch: Partial<DrawSettings>) => void;
   setOpenPopover: (popover: BoardStoreState['openPopover']) => void;
+  setActivePanel: (panel: ActivePanel) => void;
   setShareOpen: (open: boolean) => void;
   setExportOpen: (open: boolean) => void;
   setTemplateModalOpen: (open: boolean) => void;
+  openTemplateModal: (mode: 'create' | 'apply') => void;
+  applyTemplateToCurrentBoard: (templateId: BoardTemplateId) => Promise<void>;
   setAccountModalOpen: (open: boolean) => void;
+
+  // Search, filter, focus & presentation
+  setSearchQuery: (q: string) => void;
+  setFilterType: (t: ItemType | 'all') => void;
+  toggleFilterTag: (tag: string) => void;
+  clearSearchFilters: () => void;
+  focusItem: (itemId: string) => void;
+  setPresentationMode: (on: boolean) => void;
+  setPresentationStopIndex: (idx: number) => void;
+
+  // Version history
+  loadVersions: () => Promise<void>;
+  saveSnapshot: (label?: string) => Promise<void>;
+  previewVersionById: (versionId: string) => Promise<void>;
+  clearPreviewVersion: () => void;
+  restoreVersionById: (versionId: string) => Promise<void>;
+  deleteVersionById: (versionId: string) => Promise<void>;
+  toggleAutoSnapshots: () => void;
+
+  // Layers & item metadata
+  setItemMeta: (itemId: string, patch: ItemMetaProps) => void;
+  moveItemToVisualIndex: (itemId: string, visualIndex: number) => void;
   setMembers: (members: BoardMember[]) => void;
   setFollowingClientId: (clientId: string | null) => void;
   jumpToCollaborator: (clientId: string) => void;
@@ -180,6 +229,52 @@ let wsClient: BoardWsClient | null = null;
 const undoStack = new UndoStack();
 let pendingAcks = new Set<string>();
 let toastTimer: number | null = null;
+let highlightTimer: number | null = null;
+let autoSnapshotTimer: number | null = null;
+let guestSnapshots: Array<{ summary: BoardVersionSummary; items: BoardItem[] }> = [];
+
+function readAutoSnapshotsPref(): boolean {
+  try {
+    return window.localStorage.getItem('vb_auto_snapshots') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function buildGuestSnapshot(
+  title: string,
+  backgroundStyle: BoardBackground,
+  items: BoardItem[],
+  reason: BoardVersionSummary['reason'],
+  label: string,
+): { summary: BoardVersionSummary; items: BoardItem[] } {
+  const cloned = structuredClone(items.filter((i) => !i.deletedAt));
+  const summary: BoardVersionSummary = {
+    id: nanoid(10),
+    boardId: 'guest-board',
+    seq: guestSnapshots.length + 1,
+    label,
+    reason,
+    title,
+    backgroundStyle,
+    itemCount: cloned.length,
+    byteSize: Math.round(JSON.stringify(cloned).length * 0.25),
+    createdByName: 'You (sample)',
+    createdByColor: '#9E5861',
+    createdAt: Date.now(),
+    previewItems: cloned.slice(0, 24).map((i) => ({
+      x: i.x,
+      y: i.y,
+      width: i.width,
+      height: i.height,
+      rotation: i.rotation,
+      type: i.type,
+      fill: i.type === 'image' ? '#D4C7BA' : i.type === 'title_cutout' ? '#2E2A26' : '#F8EBB8',
+    })),
+  };
+  guestSnapshots = [{ summary, items: cloned }, ...guestSnapshots].slice(0, 10);
+  return guestSnapshots[0];
+}
 
 function disconnectWs(): void {
   if (wsClient) {
@@ -368,7 +463,33 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         set((state) => ({
           items: state.items.filter((i) => !deletedSet.has(i.id)),
           selectedId: state.selectedId && deletedSet.has(state.selectedId) ? null : state.selectedId,
+          selectedIds: state.selectedIds.filter((id) => !deletedSet.has(id)),
         }));
+        return;
+      }
+      case 'board_restored': {
+        undoStack.clear();
+        set((state) => ({
+          boardTitle: msg.title,
+          backgroundStyle: msg.backgroundStyle,
+          items: sortByZIndex(msg.items.filter((i) => !i.deletedAt)),
+          selectedId: null,
+          selectedIds: [],
+          editingId: null,
+          previewVersion: null,
+          canUndo: false,
+          canRedo: false,
+          saveStatus: 'saved',
+          boards: state.boards.map((b) =>
+            b.id === state.boardId
+              ? { ...b, title: msg.title, backgroundStyle: msg.backgroundStyle }
+              : b,
+          ),
+        }));
+        get().showToast(
+          msg.reason === 'template' ? 'Starter layout applied' : 'Board restored to earlier version',
+          'info',
+        );
         return;
       }
       case 'ack': {
@@ -454,6 +575,22 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     }
   };
 
+  const scheduleAutoSnapshot = () => {
+    const st = get();
+    if (!st.autoSnapshotsEnabled || st.isGuestPreview || !st.boardId || st.myRole === 'viewer') return;
+    if (autoSnapshotTimer !== null) return;
+    autoSnapshotTimer = window.setTimeout(() => {
+      autoSnapshotTimer = null;
+      const nowSt = get();
+      if (!nowSt.autoSnapshotsEnabled || nowSt.isGuestPreview || !nowSt.boardId || nowSt.myRole === 'viewer') return;
+      void api.createVersion(nowSt.boardId, { reason: 'auto' }).then((res) => {
+        if (res.created && res.version && get().activePanel === 'history') {
+          set((s) => ({ versions: [res.version!, ...s.versions.filter((v) => v.id !== res.version!.id)] }));
+        }
+      }).catch(() => {});
+    }, 15 * 60 * 1000);
+  };
+
   const execPatchNoHistory = (itemId: string, patch: ItemPatch) => {
     const state = get();
     set({
@@ -461,6 +598,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       guestDirty: state.isGuestPreview ? true : state.guestDirty,
     });
     if (state.isGuestPreview || !state.boardId) return;
+    scheduleAutoSnapshot();
 
     const reqId = nanoid(8);
     if (wsClient?.send({ type: 'op_update', reqId, itemId, patch })) {
@@ -499,14 +637,29 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     activeTool: 'select',
     drawSettings: { strokeColor: '#6A5488', strokeWidth: 3 },
     openPopover: 'none',
+    activePanel: 'none',
     shareOpen: false,
     exportOpen: false,
     templateModalOpen: false,
+    templateModalMode: 'create',
     accountModalOpen: false,
     authModalOpen: false,
     authModalMode: 'login',
     pendingInviteToken: null,
     revokedReason: null,
+
+    searchQuery: '',
+    filterType: 'all',
+    filterTags: [],
+    focusTarget: null,
+    highlightedItemId: null,
+    presentationMode: false,
+    presentationStopIndex: 0,
+
+    versions: [],
+    versionsLoading: false,
+    previewVersion: null,
+    autoSnapshotsEnabled: readAutoSnapshotsPref(),
 
     canUndo: false,
     canRedo: false,
@@ -605,6 +758,14 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         presence: [],
         revokedReason: null,
         openPopover: 'none',
+        activePanel: 'none',
+        previewVersion: null,
+        versions: [],
+        searchQuery: '',
+        filterType: 'all',
+        filterTags: [],
+        presentationMode: false,
+        presentationStopIndex: 0,
       });
       try {
         const data = await api.getBoard(boardId);
@@ -854,10 +1015,293 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     setActiveTool: (tool) => set({ activeTool: tool, openPopover: 'none' }),
     setDrawSettings: (patch) => set((state) => ({ drawSettings: { ...state.drawSettings, ...patch } })),
     setOpenPopover: (openPopover) => set({ openPopover }),
+    setActivePanel: (activePanel) => {
+      set({ activePanel, openPopover: 'none' });
+      if (activePanel === 'history') {
+        void get().loadVersions();
+      } else {
+        set({ previewVersion: null });
+      }
+    },
     setShareOpen: (shareOpen) => set({ shareOpen, openPopover: 'none' }),
     setExportOpen: (exportOpen) => set({ exportOpen, openPopover: 'none' }),
     setTemplateModalOpen: (templateModalOpen) => set({ templateModalOpen, openPopover: 'none' }),
+    openTemplateModal: (mode) =>
+      set({ templateModalOpen: true, templateModalMode: mode, openPopover: 'none' }),
+    applyTemplateToCurrentBoard: async (templateId) => {
+      const state = get();
+      if (state.myRole === 'viewer' && !state.isGuestPreview) return;
+      if (state.isGuestPreview || !state.boardId) {
+        if (state.items.length > 0) {
+          const tplName = BOARD_TEMPLATES.find((t) => t.id === templateId)?.name ?? templateId;
+          buildGuestSnapshot(state.boardTitle, state.backgroundStyle, state.items, 'pre_template', `Before ${tplName}`);
+        }
+        const tplMeta = BOARD_TEMPLATES.find((t) => t.id === templateId);
+        const nextItems = buildTemplateItems(templateId, 'guest-board', 'guest');
+        undoStack.clear();
+        set({
+          items: sortByZIndex(nextItems),
+          backgroundStyle: tplMeta?.defaultBackground ?? state.backgroundStyle,
+          selectedId: null,
+          selectedIds: [],
+          editingId: null,
+          templateModalOpen: false,
+          canUndo: false,
+          canRedo: false,
+          versions: guestSnapshots.map((s) => s.summary),
+          guestDirty: true,
+        });
+        get().showToast(`Applied ${tplMeta?.name ?? 'layout'}`, 'success');
+        return;
+      }
+      try {
+        const res = await api.applyTemplate(state.boardId, templateId);
+        undoStack.clear();
+        set({
+          boardTitle: res.title,
+          backgroundStyle: res.backgroundStyle,
+          items: sortByZIndex(res.items),
+          selectedId: null,
+          selectedIds: [],
+          editingId: null,
+          templateModalOpen: false,
+          previewVersion: null,
+          canUndo: false,
+          canRedo: false,
+        });
+        get().showToast('Starter layout applied (previous board saved in History)', 'success');
+      } catch (err) {
+        get().showToast(err instanceof Error ? err.message : 'Could not apply layout.', 'error');
+      }
+    },
     setAccountModalOpen: (accountModalOpen) => set({ accountModalOpen, openPopover: 'none' }),
+
+    setSearchQuery: (searchQuery) => set({ searchQuery }),
+    setFilterType: (filterType) => set({ filterType }),
+    toggleFilterTag: (tag) =>
+      set((state) => ({
+        filterTags: state.filterTags.includes(tag)
+          ? state.filterTags.filter((t) => t !== tag)
+          : [...state.filterTags, tag],
+      })),
+    clearSearchFilters: () => set({ searchQuery: '', filterType: 'all', filterTags: [] }),
+    focusItem: (itemId) => {
+      const target = get().items.find((i) => i.id === itemId && !i.deletedAt);
+      if (!target) return;
+      if (target.props.hidden && get().myRole !== 'viewer') {
+        get().setItemMeta(itemId, { hidden: false });
+      }
+      if (highlightTimer !== null) window.clearTimeout(highlightTimer);
+      set({
+        selectedId: itemId,
+        selectedIds: [itemId],
+        focusTarget: { itemId, seq: Date.now() },
+        highlightedItemId: itemId,
+      });
+      highlightTimer = window.setTimeout(() => {
+        if (get().highlightedItemId === itemId) set({ highlightedItemId: null });
+      }, 1400);
+    },
+    setPresentationMode: (on) =>
+      set({
+        presentationMode: on,
+        presentationStopIndex: 0,
+        openPopover: 'none',
+        activePanel: on ? 'none' : get().activePanel,
+        editingId: null,
+        previewVersion: null,
+        followingClientId: null,
+      }),
+    setPresentationStopIndex: (presentationStopIndex) => set({ presentationStopIndex }),
+
+    loadVersions: async () => {
+      const state = get();
+      if (state.isGuestPreview || !state.boardId) {
+        set({ versions: guestSnapshots.map((s) => s.summary), versionsLoading: false });
+        return;
+      }
+      set({ versionsLoading: true });
+      try {
+        const res = await api.listVersions(state.boardId);
+        set({ versions: res.versions, versionsLoading: false });
+      } catch {
+        set({ versionsLoading: false });
+        get().showToast('Could not load version history.', 'error');
+      }
+    },
+    saveSnapshot: async (label) => {
+      const state = get();
+      if (state.myRole === 'viewer' && !state.isGuestPreview) return;
+      if (state.isGuestPreview || !state.boardId) {
+        buildGuestSnapshot(state.boardTitle, state.backgroundStyle, state.items, 'manual', label?.trim() || 'Saved snapshot');
+        set({ versions: guestSnapshots.map((s) => s.summary) });
+        get().showToast('Snapshot saved for this session', 'success');
+        return;
+      }
+      try {
+        const res = await api.createVersion(state.boardId, { label, reason: 'manual' });
+        if (res.created && res.version) {
+          await get().loadVersions();
+          get().showToast('Snapshot saved', 'success');
+        } else {
+          get().showToast('Board matches the latest snapshot', 'info');
+        }
+      } catch (err) {
+        get().showToast(err instanceof Error ? err.message : 'Could not save snapshot.', 'error');
+      }
+    },
+    previewVersionById: async (versionId) => {
+      const state = get();
+      if (state.isGuestPreview || !state.boardId) {
+        const found = guestSnapshots.find((s) => s.summary.id === versionId);
+        if (!found) return;
+        const diff = computeBoardDiff(
+          { title: state.boardTitle, backgroundStyle: state.backgroundStyle, items: state.items },
+          { title: found.summary.title, backgroundStyle: found.summary.backgroundStyle, items: found.items },
+        );
+        set({ previewVersion: { version: found.summary, items: found.items, diff }, selectedId: null, selectedIds: [], editingId: null });
+        return;
+      }
+      try {
+        const detail = await api.getVersionDetail(state.boardId, versionId);
+        set({ previewVersion: detail, selectedId: null, selectedIds: [], editingId: null });
+      } catch {
+        get().showToast('Could not load that snapshot preview.', 'error');
+      }
+    },
+    clearPreviewVersion: () => set({ previewVersion: null }),
+    restoreVersionById: async (versionId) => {
+      const state = get();
+      if (state.myRole === 'viewer' && !state.isGuestPreview) return;
+      if (state.isGuestPreview || !state.boardId) {
+        const found = guestSnapshots.find((s) => s.summary.id === versionId);
+        if (!found) return;
+        buildGuestSnapshot(state.boardTitle, state.backgroundStyle, state.items, 'pre_restore', 'Before restore');
+        const restored = structuredClone(found.items);
+        const timeStr = new Date(found.summary.createdAt).toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+        buildGuestSnapshot(found.summary.title, found.summary.backgroundStyle, restored, 'restore', `Restored to ${timeStr}`);
+        set({
+          boardTitle: found.summary.title,
+          backgroundStyle: found.summary.backgroundStyle,
+          items: sortByZIndex(restored),
+          versions: guestSnapshots.map((s) => s.summary),
+          previewVersion: null,
+          selectedId: null,
+          selectedIds: [],
+          editingId: null,
+        });
+        get().showToast('Restored version (previous state saved)', 'success');
+        return;
+      }
+      try {
+        const res = await api.restoreVersion(state.boardId, versionId);
+        undoStack.clear();
+        set({
+          boardTitle: res.title,
+          backgroundStyle: res.backgroundStyle,
+          items: sortByZIndex(res.items),
+          versions: res.versions,
+          previewVersion: null,
+          selectedId: null,
+          selectedIds: [],
+          editingId: null,
+          canUndo: false,
+          canRedo: false,
+        });
+        get().showToast('Board restored — previous state saved in History', 'success');
+      } catch (err) {
+        get().showToast(err instanceof Error ? err.message : 'Could not restore version.', 'error');
+      }
+    },
+    deleteVersionById: async (versionId) => {
+      const state = get();
+      if (state.myRole === 'viewer' && !state.isGuestPreview) return;
+      if (state.isGuestPreview || !state.boardId) {
+        guestSnapshots = guestSnapshots.filter((s) => s.summary.id !== versionId);
+        set({
+          versions: guestSnapshots.map((s) => s.summary),
+          previewVersion: state.previewVersion?.version.id === versionId ? null : state.previewVersion,
+        });
+        return;
+      }
+      try {
+        await api.deleteVersion(state.boardId, versionId);
+        set((s) => ({
+          versions: s.versions.filter((v) => v.id !== versionId),
+          previewVersion: s.previewVersion?.version.id === versionId ? null : s.previewVersion,
+        }));
+        get().showToast('Snapshot removed', 'info');
+      } catch {
+        get().showToast('Could not remove snapshot.', 'error');
+      }
+    },
+    toggleAutoSnapshots: () => {
+      const next = !get().autoSnapshotsEnabled;
+      try {
+        window.localStorage.setItem('vb_auto_snapshots', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      set({ autoSnapshotsEnabled: next });
+      if (!next && autoSnapshotTimer !== null) {
+        window.clearTimeout(autoSnapshotTimer);
+        autoSnapshotTimer = null;
+      }
+    },
+
+    setItemMeta: (itemId, patch) => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
+      const target = get().items.find((i) => i.id === itemId);
+      if (!target) return;
+      const nextProps: Record<string, unknown> = {};
+      const prevProps: Record<string, unknown> = {};
+      if (patch.name !== undefined) {
+        nextProps.name = patch.name.trim().slice(0, 80);
+        prevProps.name = target.props.name ?? '';
+      }
+      if (patch.tags !== undefined) {
+        nextProps.tags = normalizeTags(patch.tags);
+        prevProps.tags = target.props.tags ?? [];
+      }
+      if (patch.hidden !== undefined) {
+        nextProps.hidden = patch.hidden;
+        prevProps.hidden = Boolean(target.props.hidden);
+      }
+      if (patch.locked !== undefined) {
+        nextProps.locked = patch.locked;
+        prevProps.locked = Boolean(target.props.locked);
+      }
+      get().commitItemUpdate(itemId, { props: prevProps }, { props: nextProps }, true);
+      if (patch.locked && get().editingId === itemId) {
+        set({ editingId: null });
+      }
+    },
+
+    moveItemToVisualIndex: (itemId, visualIndex) => {
+      if (get().myRole === 'viewer' && !get().isGuestPreview) return;
+      // Visual list in Layers panel is FRONT-to-BACK (descending zIndex)
+      const backToFront = sortByZIndex(get().items.filter((i) => !i.deletedAt));
+      const frontToBack = [...backToFront].reverse();
+      const fromIdx = frontToBack.findIndex((i) => i.id === itemId);
+      if (fromIdx === -1 || fromIdx === visualIndex || frontToBack.length < 2) return;
+      const clampedTo = Math.max(0, Math.min(frontToBack.length - 1, visualIndex));
+      const moved = frontToBack[fromIdx];
+      const without = frontToBack.filter((i) => i.id !== itemId);
+      without.splice(clampedTo, 0, moved);
+
+      // In frontToBack, index 0 has the HIGHEST zIndex.
+      const above = without[clampedTo - 1] ?? null; // higher zIndex
+      const below = without[clampedTo + 1] ?? null; // lower zIndex
+      const nextZ = generateKeyBetween(below?.zIndex ?? null, above?.zIndex ?? null);
+      if (nextZ !== moved.zIndex) {
+        get().commitItemUpdate(itemId, { zIndex: moved.zIndex }, { zIndex: nextZ }, true);
+      }
+    },
     setMembers: (members) => set({ members }),
     setFollowingClientId: (followingClientId) => set({ followingClientId }),
     jumpToCollaborator: (clientId) => {

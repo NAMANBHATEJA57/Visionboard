@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   CaretDown,
+  ClockCounterClockwise,
   Copy,
   DownloadSimple,
   Eraser,
   Hash,
+  Layout,
   Plus,
   Trash,
   Users,
@@ -117,7 +119,8 @@ export function BoardSwitcherPill() {
   const items = useBoardStore((s) => s.items);
   const openPopover = useBoardStore((s) => s.openPopover);
   const setOpenPopover = useBoardStore((s) => s.setOpenPopover);
-  const setTemplateModalOpen = useBoardStore((s) => s.setTemplateModalOpen);
+  const setActivePanel = useBoardStore((s) => s.setActivePanel);
+  const openTemplateModal = useBoardStore((s) => s.openTemplateModal);
   const loadBoard = useBoardStore((s) => s.loadBoard);
   const duplicateCurrentBoard = useBoardStore((s) => s.duplicateCurrentBoard);
   const deleteBoardById = useBoardStore((s) => s.deleteBoardById);
@@ -303,7 +306,7 @@ export function BoardSwitcherPill() {
           )}
 
           {/* Quick board actions */}
-          <div className="mb-3 grid grid-cols-2 gap-1.5">
+          <div className="mb-2 grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => void duplicateCurrentBoard()}
@@ -313,11 +316,34 @@ export function BoardSwitcherPill() {
               <Copy size={16} aria-hidden="true" />
               Duplicate
             </button>
+            <button
+              type="button"
+              onClick={() => setActivePanel('history')}
+              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors hover:bg-black/5"
+              style={{ border: '1px solid var(--color-border)', color: 'var(--color-ink)' }}
+            >
+              <ClockCounterClockwise size={16} aria-hidden="true" />
+              History
+            </button>
+          </div>
+
+          <div className="mb-3 grid grid-cols-2 gap-1.5">
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => openTemplateModal('apply')}
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors hover:bg-black/5"
+                style={{ border: '1px solid var(--color-border)', color: 'var(--color-ink)' }}
+              >
+                <Layout size={16} aria-hidden="true" />
+                Starter layout
+              </button>
+            )}
             {!isGuestPreview && boardId ? (
               <a
                 href={`/api/boards/${encodeURIComponent(boardId)}/export-json`}
                 download
-                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold no-underline transition-colors hover:bg-black/5"
+                className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold no-underline transition-colors hover:bg-black/5 ${isReadOnly ? 'col-span-2' : ''}`}
                 style={{ border: '1px solid var(--color-border)', color: 'var(--color-ink)' }}
               >
                 <DownloadSimple size={16} aria-hidden="true" />
@@ -422,7 +448,7 @@ export function BoardSwitcherPill() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setTemplateModalOpen(true)}
+                  onClick={() => openTemplateModal('create')}
                   className="inline-flex min-h-[32px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-colors hover:bg-black/5"
                   style={{ color: 'var(--color-accent-sage)' }}
                 >

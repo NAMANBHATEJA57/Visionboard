@@ -172,6 +172,22 @@ export function initDatabase(dbPath: string, uploadsDir: string): {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_assets_board ON assets(board_id);
+
+    CREATE TABLE IF NOT EXISTS board_versions (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      seq INTEGER NOT NULL,
+      label TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      title TEXT NOT NULL,
+      background_style TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      items_gzip BLOB NOT NULL,
+      item_count INTEGER NOT NULL,
+      created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_versions_board_time ON board_versions(board_id, created_at DESC);
   `);
 
   runMigrations(sqlite);

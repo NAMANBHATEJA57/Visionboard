@@ -10,16 +10,21 @@ import {
   ArrowsCounterClockwise,
   Copy,
   FlipHorizontal,
+  LockSimple,
+  LockSimpleOpen,
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
   PencilSimple,
   Shuffle,
   SlidersHorizontal,
+  Tag,
   TextAlignCenter,
   TextAlignLeft,
   TextAlignRight,
   Trash,
+  X,
 } from '@phosphor-icons/react';
+import { collectBoardTags, normalizeTag } from '@shared/itemMeta';
 import { randomSeed } from '@shared/prng';
 import type {
   BoardItem,
@@ -100,8 +105,10 @@ export function ContextualToolbar() {
   const selectedIds = useBoardStore((s) => s.selectedIds);
   const selectedId = useBoardStore((s) => s.selectedId);
   const editingId = useBoardStore((s) => s.editingId);
+  const allItems = useBoardStore((s) => s.items);
   const item = useBoardStore((s) => s.items.find((i) => i.id === s.selectedId) ?? null);
   const commitItemUpdate = useBoardStore((s) => s.commitItemUpdate);
+  const setItemMeta = useBoardStore((s) => s.setItemMeta);
   const deleteItem = useBoardStore((s) => s.deleteItem);
   const deleteSelected = useBoardStore((s) => s.deleteSelected);
   const duplicateItem = useBoardStore((s) => s.duplicateItem);
@@ -111,21 +118,29 @@ export function ContextualToolbar() {
   const setEditingId = useBoardStore((s) => s.setEditingId);
 
   const [styleOpen, setStyleOpen] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [tagDraft, setTagDraft] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setStyleOpen(false);
+    setTagsOpen(false);
+    setTagDraft('');
   }, [selectedId, selectedIds.length]);
 
   useEffect(() => {
-    if (!styleOpen) return;
+    if (!styleOpen && !tagsOpen) return;
     const onDown = (e: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setStyleOpen(false);
+        setTagsOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setStyleOpen(false);
+      if (e.key === 'Escape') {
+        setStyleOpen(false);
+        setTagsOpen(false);
+      }
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
@@ -133,7 +148,7 @@ export function ContextualToolbar() {
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [styleOpen]);
+  }, [styleOpen, tagsOpen]);
 
   if (myRole === 'viewer' && !isGuestPreview) return null;
 
@@ -228,6 +243,55 @@ export function ContextualToolbar() {
 
   if (!selectedId || !item || editingId === item.id) return null;
 
+  const isLocked = Boolean(item.props.locked);
+  const itemTags = item.props.tags ?? [];
+  const boardTags = collectBoardTags(allItems);
+
+  const addTag = (raw: string) => {
+    const clean = normalizeTag(raw);
+    if (!clean || itemTags.includes(clean) || itemTags.length >= 10) return;
+    setItemMeta(item.id, { tags: [...itemTags, clean] });
+    setTagDraft('');
+  };
+
+  const removeTag = (tag: string) => {
+    setItemMeta(item.id, { tags: itemTags.filter((t) => t !== tag) });
+  };
+
+  if (isLocked) {
+    return (
+      <div
+        data-export-ignore="true"
+        className="above-mobile-dock lg-safe-right lg-safe-bottom fixed left-1/2 -translate-x-1/2 lg:bottom-4 lg:left-auto lg:right-4 lg:translate-x-0"
+        style={{ zIndex: 'var(--z-context-bar)' }}
+      >
+        <div
+          role="toolbar"
+          aria-label="Locked piece controls"
+          className="floating-panel flex items-center gap-1.5 rounded-2xl p-1.5"
+        >
+          <span
+            className="inline-flex items-center gap-1 px-2 text-xs font-semibold"
+            style={{ color: 'var(--color-accent-butter-deep)' }}
+          >
+            <LockSimple size={14} weight="fill" aria-hidden="true" />
+            Locked
+          </span>
+          <Divider />
+          <button
+            type="button"
+            onClick={() => setItemMeta(item.id, { locked: false })}
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <LockSimpleOpen size={15} aria-hidden="true" />
+            Unlock
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const patchProps = (patch: Record<string, unknown>, prev: Record<string, unknown>) => {
     commitItemUpdate(item.id, { props: prev }, { props: patch }, true);
   };
@@ -285,6 +349,100 @@ export function ContextualToolbar() {
       className="above-mobile-dock lg-safe-right lg-safe-bottom fixed left-1/2 max-w-[calc(100vw-24px)] -translate-x-1/2 lg:bottom-4 lg:left-auto lg:right-4 lg:max-w-[calc(100vw-380px)] lg:translate-x-0"
       style={{ zIndex: 'var(--z-context-bar)' }}
     >
+      {/* Floating Tags popover rendered outside horizontal scroll track */}
+      {tagsOpen && (
+        <div
+          role="dialog"
+          aria-label="Edit item tags"
+          className="popover-enter modal-scroll mx-auto mb-2 max-h-[50dvh] w-[268px] max-w-[calc(100vw-28px)] space-y-2.5 rounded-2xl p-3 lg:mr-0 lg:ml-auto"
+          style={{
+            backgroundColor: 'var(--color-paper)',
+            border: '1px solid var(--color-border)',
+            boxShadow: 'var(--shadow-modal)',
+          }}
+        >
+          <SectionLabel>Tags ({itemTags.length}/10)</SectionLabel>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              addTag(tagDraft);
+            }}
+            className="flex gap-1.5"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={tagDraft}
+              maxLength={24}
+              onChange={(e) => setTagDraft(e.target.value)}
+              placeholder="e.g. travel, career"
+              aria-label="Add a tag"
+              className="min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-sm outline-none"
+              style={{
+                backgroundColor: 'var(--color-canvas)',
+                border: '1px solid var(--color-border-strong)',
+                color: 'var(--color-ink)',
+              }}
+            />
+            <button
+              type="submit"
+              className="min-h-[34px] shrink-0 rounded-lg px-2.5 text-xs font-semibold text-white"
+              style={{ backgroundColor: 'var(--color-ink)' }}
+            >
+              Add
+            </button>
+          </form>
+
+          {itemTags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {itemTags.map((t) => (
+                <span
+                  key={t}
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                  style={{ backgroundColor: 'var(--color-pastel-lavender)', color: 'var(--color-ink)' }}
+                >
+                  #{t}
+                  <button
+                    type="button"
+                    aria-label={`Remove tag ${t}`}
+                    onClick={() => removeTag(t)}
+                    className="flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10"
+                  >
+                    <X size={10} weight="bold" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {boardTags.some((b) => !itemTags.includes(b.tag)) && (
+            <div className="border-t pt-2" style={{ borderColor: 'var(--color-border)' }}>
+              <SectionLabel>Existing on board</SectionLabel>
+              <div className="flex flex-wrap gap-1">
+                {boardTags
+                  .filter((b) => !itemTags.includes(b.tag))
+                  .slice(0, 8)
+                  .map((b) => (
+                    <button
+                      key={b.tag}
+                      type="button"
+                      onClick={() => addTag(b.tag)}
+                      className="rounded-full px-2 py-0.5 text-[10px] font-semibold hover:bg-black/5"
+                      style={{
+                        backgroundColor: 'var(--color-canvas)',
+                        border: '1px solid var(--color-border)',
+                        color: 'var(--color-ink-muted)',
+                      }}
+                    >
+                      + {b.tag}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Floating Style popover rendered outside horizontal scroll track */}
       {styleOpen && hasStylePopover && (
         <div
@@ -1049,6 +1207,36 @@ export function ContextualToolbar() {
           style={{ color: 'var(--color-ink)' }}
         >
           <ArrowUp size={15} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTagsOpen((o) => !o);
+            setStyleOpen(false);
+          }}
+          aria-expanded={tagsOpen}
+          aria-label="Edit item tags"
+          title="Tags"
+          className={btnBase}
+          style={{
+            backgroundColor: tagsOpen ? 'var(--color-pastel-lavender)' : 'transparent',
+            color: 'var(--color-ink)',
+          }}
+        >
+          <Tag size={15} aria-hidden="true" />
+          {itemTags.length > 0 && (
+            <span className="text-[10px] font-bold tabular-nums">{itemTags.length}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setItemMeta(item.id, { locked: true })}
+          aria-label="Lock piece"
+          title="Lock piece"
+          className={btnBase}
+          style={{ color: 'var(--color-ink)' }}
+        >
+          <LockSimpleOpen size={15} aria-hidden="true" />
         </button>
         <button
           type="button"

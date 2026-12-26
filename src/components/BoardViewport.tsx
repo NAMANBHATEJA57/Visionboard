@@ -6,6 +6,8 @@ import {
   zoomAroundPoint,
   type ViewportState,
 } from '@shared/geometry';
+import { itemMatchesFilters } from '@shared/itemMeta';
+import { getViewportForStop, type PresentationStop } from '@shared/presentation';
 import type { BoardBackground } from '@shared/types';
 import { useBoardStore } from '@/store/useBoardStore';
 import { api } from '@/lib/api';
@@ -25,6 +27,7 @@ export interface BoardViewportHandle {
 interface BoardViewportProps {
   ref?: Ref<BoardViewportHandle>;
   onViewportChange: (vp: ViewportState) => void;
+  presentationStops: PresentationStop[];
 }
 
 interface MarqueeBox {
@@ -80,8 +83,16 @@ function getBackgroundCss(style: BoardBackground, zoom: number, vp: ViewportStat
   }
 }
 
-export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
+export function BoardViewport({ ref, onViewportChange, presentationStops }: BoardViewportProps) {
   const items = useBoardStore((s) => s.items);
+  const previewVersion = useBoardStore((s) => s.previewVersion);
+  const presentationMode = useBoardStore((s) => s.presentationMode);
+  const presentationStopIndex = useBoardStore((s) => s.presentationStopIndex);
+  const searchQuery = useBoardStore((s) => s.searchQuery);
+  const filterType = useBoardStore((s) => s.filterType);
+  const filterTags = useBoardStore((s) => s.filterTags);
+  const focusTarget = useBoardStore((s) => s.focusTarget);
+  const highlightedItemId = useBoardStore((s) => s.highlightedItemId);
   const selectedId = useBoardStore((s) => s.selectedId);
   const selectedIds = useBoardStore((s) => s.selectedIds);
   const editingId = useBoardStore((s) => s.editingId);
@@ -102,6 +113,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
   const setSelectedIds = useBoardStore((s) => s.setSelectedIds);
   const setEditingId = useBoardStore((s) => s.setEditingId);
   const setActiveTool = useBoardStore((s) => s.setActiveTool);
+  const setActivePanel = useBoardStore((s) => s.setActivePanel);
   const setFollowingClientId = useBoardStore((s) => s.setFollowingClientId);
   const addItem = useBoardStore((s) => s.addItem);
   const deleteItem = useBoardStore((s) => s.deleteItem);
@@ -115,7 +127,18 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
   const broadcastCursor = useBoardStore((s) => s.broadcastCursor);
   const showToast = useBoardStore((s) => s.showToast);
 
-  const isReadOnly = myRole === 'viewer' && !isGuestPreview;
+  const isReadOnly =
+    presentationMode ||
+    Boolean(previewVersion) ||
+    (myRole === 'viewer' && !isGuestPreview);
+  const renderItems = previewVersion ? previewVersion.items : items;
+  const effectiveBackground = previewVersion
+    ? previewVersion.version.backgroundStyle
+    : backgroundStyle;
+  const hasSearchFilter =
+    !presentationMode &&
+    !previewVersion &&
+    (searchQuery.trim() !== '' || filterType !== 'all' || filterTags.length > 0);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -162,6 +185,66 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
     },
     [updateViewport],
   );
+
+  const animRafRef = useRef<number | null>(null);
+
+  const animateToViewport = useCallback(
+    (target: ViewportState, durationMs = 360) => {
+      if (animRafRef.current !== null) {
+        window.cancelAnimationFrame(animRafRef.current);
+        animRafRef.current = null;
+      }
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reduced || durationMs <= 0) {
+        updateViewport(target);
+        return;
+      }
+      const start = { ...viewportRef.current };
+      const startTime = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startTime) / durationMs);
+        const eased = 1 - (1 - t) ** 3;
+        updateViewport({
+          x: start.x + (target.x - start.x) * eased,
+          y: start.y + (target.y - start.y) * eased,
+          zoom: start.zoom + (target.zoom - start.zoom) * eased,
+        });
+        if (t < 1) {
+          animRafRef.current = window.requestAnimationFrame(step);
+        } else {
+          animRafRef.current = null;
+        }
+      };
+      animRafRef.current = window.requestAnimationFrame(step);
+    },
+    [updateViewport],
+  );
+
+  // Smooth camera focus when user picks a result in Search or Layers
+  useEffect(() => {
+    if (!focusTarget) return;
+    const el = containerRef.current;
+    const item = useBoardStore.getState().items.find((i) => i.id === focusTarget.itemId);
+    if (!el || !item) return;
+    hasManualCameraRef.current = true;
+    const bounds = computeContentBounds([item], 120);
+    const targetVp = fitBoundsToViewport(bounds, el.clientWidth, el.clientHeight, {
+      top: 96,
+      right: el.clientWidth >= 1024 ? 320 : 28,
+      bottom: el.clientWidth >= 1024 ? 96 : 220,
+      left: el.clientWidth >= 1024 ? 92 : 28,
+    });
+    animateToViewport(targetVp, 320);
+  }, [focusTarget, animateToViewport]);
+
+  // Smooth camera glide between Presentation Mode stops
+  useEffect(() => {
+    if (!presentationMode) return;
+    const el = containerRef.current;
+    const stop = presentationStops[presentationStopIndex] ?? presentationStops[0];
+    if (!el || !stop) return;
+    animateToViewport(getViewportForStop(stop, el.clientWidth, el.clientHeight), 380);
+  }, [presentationMode, presentationStopIndex, presentationStops, animateToViewport]);
 
   // Jump to collaborator's spot when avatar is clicked
   useEffect(() => {
@@ -353,13 +436,20 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
         return;
       }
 
+      if (mod && e.key.toLowerCase() === 'f') {
+        if (!presentationMode) {
+          e.preventDefault();
+          setActivePanel('search');
+        }
+        return;
+      }
       if (isReadOnly) return;
 
       if (mod && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         const allIds = useBoardStore
           .getState()
-          .items.filter((i) => !i.deletedAt)
+          .items.filter((i) => !i.deletedAt && !i.props.hidden && !i.props.locked)
           .map((i) => i.id);
         setSelectedIds(allIds);
         return;
@@ -426,6 +516,8 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
         }
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
+        const target = useBoardStore.getState().items.find((i) => i.id === selectedId);
+        if (target?.props.locked) return;
         e.preventDefault();
         deleteItem(selectedId);
         return;
@@ -448,7 +540,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
 
       const step = e.shiftKey ? 10 : 2;
       const target = useBoardStore.getState().items.find((i) => i.id === selectedId);
-      if (!target) return;
+      if (!target || target.props.locked) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         commitItemUpdate(target.id, { x: target.x }, { x: target.x - step }, true);
@@ -652,6 +744,8 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
             .items.filter(
               (item) =>
                 !item.deletedAt &&
+                !item.props.hidden &&
+                !item.props.locked &&
                 item.x + item.width >= minX &&
                 item.x <= maxX &&
                 item.y + item.height >= minY &&
@@ -803,7 +897,7 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
       .map((p) => [p.activeItemId!, p]),
   );
 
-  const bgCss = getBackgroundCss(backgroundStyle, viewport.zoom, viewport);
+  const bgCss = getBackgroundCss(effectiveBackground, viewport.zoom, viewport);
   const showHandles = selectedIds.length <= 1;
 
   return (
@@ -849,19 +943,30 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
           height: 0,
         }}
       >
-        {items.map((item) => (
-          <BoardItemView
-            key={item.id}
-            item={item}
-            isSelected={selectedIds.includes(item.id)}
-            isEditing={editingId === item.id}
-            isReadOnly={isReadOnly}
-            showHandles={showHandles}
-            viewport={viewport}
-            activeTool={isReadOnly ? 'select' : activeTool}
-            collaboratorActivity={activeCollabByItem.get(item.id) ?? null}
-          />
-        ))}
+        {renderItems
+          .filter((item) => !item.deletedAt && !item.props.hidden)
+          .map((item) => {
+            const dimmed =
+              hasSearchFilter &&
+              !itemMatchesFilters(item, searchQuery, filterType, filterTags);
+            return (
+              <BoardItemView
+                key={item.id}
+                item={item}
+                isSelected={!presentationMode && !previewVersion && selectedIds.includes(item.id)}
+                isEditing={!presentationMode && !previewVersion && editingId === item.id}
+                isReadOnly={isReadOnly}
+                isDimmed={dimmed}
+                isHighlighted={!presentationMode && highlightedItemId === item.id}
+                showHandles={showHandles}
+                viewport={viewport}
+                activeTool={isReadOnly ? 'select' : activeTool}
+                collaboratorActivity={
+                  presentationMode || previewVersion ? null : (activeCollabByItem.get(item.id) ?? null)
+                }
+              />
+            );
+          })}
 
         {/* Magnetic alignment snap guides */}
         {snapGuides.x !== null && (
@@ -932,8 +1037,10 @@ export function BoardViewport({ ref, onViewportChange }: BoardViewportProps) {
         )}
       </div>
 
-      {/* Live remote collaborator cursors */}
-      <RemoteCursors presence={presence} selfClientId={selfClientId} viewport={viewport} />
+      {/* Live remote collaborator cursors (hidden during presentation & snapshot preview) */}
+      {!presentationMode && !previewVersion && (
+        <RemoteCursors presence={presence} selfClientId={selfClientId} viewport={viewport} />
+      )}
 
       {/* Drawing mode calm indicator pill */}
       {!isReadOnly && activeTool === 'draw' && (

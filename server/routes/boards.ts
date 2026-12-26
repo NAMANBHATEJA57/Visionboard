@@ -20,6 +20,7 @@ import {
   softDeleteBoardItem,
   updateBoardMeta,
 } from '../services/boardService.js';
+import { applyTemplateToBoard, createBoardSnapshot } from '../services/versionService.js';
 import type { CollaborationHub } from '../ws/hub.js';
 import { savePrivateAsset } from './assets.js';
 import {
@@ -229,6 +230,10 @@ export function registerBoardRoutes(
       return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot modify this board.' });
     }
 
+    createBoardSnapshot(db, req.params.boardId, user.id, 'pre_clear_samples', {
+      label: 'Before clearing samples',
+    });
+
     const cleared = clearSampleItems(db, req.params.boardId, user.id);
     if (!cleared) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
 
@@ -240,6 +245,35 @@ export function registerBoardRoutes(
       });
     }
     return cleared;
+  });
+
+  app.post<{ Params: { boardId: string } }>('/api/boards/:boardId/apply-template', async (req, reply) => {
+    const user = getCurrentUser(db, config, req);
+    if (!user) return reply.status(401).send({ code: 'UNAUTHORIZED', message: 'Sign in required.' });
+
+    const role = getBoardRole(db, req.params.boardId, user.id);
+    if (!role) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+    if (!canEditRole(role)) {
+      return reply.status(403).send({ code: 'FORBIDDEN', message: 'Viewers cannot apply layouts to this board.' });
+    }
+
+    const parsed = z.object({ templateId: boardTemplateSchema }).safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ code: 'VALIDATION_ERROR', message: 'Invalid starter layout.' });
+    }
+
+    const applied = applyTemplateToBoard(db, req.params.boardId, user.id, parsed.data.templateId);
+    if (!applied) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Board not found.' });
+
+    hub.broadcast(req.params.boardId, {
+      type: 'board_restored',
+      seq: applied.seq,
+      title: applied.title,
+      backgroundStyle: applied.backgroundStyle,
+      items: applied.items,
+      reason: 'template',
+    });
+    return applied;
   });
 
   // REST item endpoints (backup / non-WS / tests)

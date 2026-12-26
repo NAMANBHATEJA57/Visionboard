@@ -16,7 +16,14 @@ export type BoardTemplateId = 'blank' | 'mood-2027' | 'life-pillars' | 'quarterl
 export type ItemType = 'image' | 'note' | 'text' | 'doodle' | 'title_cutout' | 'stamp';
 export type BoardRole = 'owner' | 'editor' | 'viewer';
 
-export interface ImageItemProps {
+export interface ItemMetaProps {
+  name?: string;
+  tags?: string[];
+  hidden?: boolean;
+  locked?: boolean;
+}
+
+export interface ImageItemProps extends ItemMetaProps {
   src: string;
   assetId?: string;
   externalUrl?: string;
@@ -36,7 +43,7 @@ export interface ImageItemProps {
   isCrossOrigin?: boolean;
 }
 
-export interface NoteItemProps {
+export interface NoteItemProps extends ItemMetaProps {
   text: string;
   color: NoteColor;
   inkColor?: string;
@@ -50,7 +57,7 @@ export interface NoteItemProps {
   align: TextAlign;
 }
 
-export interface TextItemProps {
+export interface TextItemProps extends ItemMetaProps {
   text: string;
   font: TextFont;
   fontSize: number;
@@ -60,7 +67,7 @@ export interface TextItemProps {
   highlightBg?: NoteColor | 'none';
 }
 
-export interface DoodleItemProps {
+export interface DoodleItemProps extends ItemMetaProps {
   kind: DoodleKind;
   points?: Array<[number, number]>;
   strokeColor: string;
@@ -70,12 +77,12 @@ export interface DoodleItemProps {
   flipX?: boolean;
 }
 
-export interface TitleCutoutProps {
+export interface TitleCutoutProps extends ItemMetaProps {
   text: string;
   seed: number;
 }
 
-export interface StampItemProps {
+export interface StampItemProps extends ItemMetaProps {
   kind: 'date' | 'done';
   text: string;
   inkColor: string;
@@ -157,6 +164,48 @@ export interface BoardMember {
   createdAt: number;
 }
 
+export type BoardVersionReason =
+  | 'auto'
+  | 'manual'
+  | 'restore'
+  | 'pre_restore'
+  | 'pre_template'
+  | 'pre_clear_samples';
+
+export interface BoardVersionSummary {
+  id: string;
+  boardId: string;
+  seq: number;
+  label: string;
+  reason: BoardVersionReason;
+  title: string;
+  backgroundStyle: BoardBackground;
+  itemCount: number;
+  byteSize: number;
+  createdByName: string;
+  createdByColor: string;
+  createdAt: number;
+  previewItems?: BoardPreviewRect[];
+}
+
+export interface BoardVersionDiffSummary {
+  added: number;
+  removed: number;
+  modified: number;
+  titleChanged: boolean;
+  backgroundChanged: boolean;
+  fromTitle: string;
+  toTitle: string;
+  fromBackground: BoardBackground;
+  toBackground: BoardBackground;
+}
+
+export interface BoardVersionDetail {
+  version: BoardVersionSummary;
+  items: BoardItem[];
+  diff: BoardVersionDiffSummary;
+}
+
 export interface BoardInvite {
   id: string;
   boardId: string;
@@ -222,7 +271,15 @@ export const textAlignSchema = z.enum(['left', 'center', 'right']);
 export const boardBackgroundSchema = z.enum(['dotted', 'plain', 'grid', 'kraft', 'blush']);
 export const boardTemplateSchema = z.enum(['blank', 'mood-2027', 'life-pillars', 'quarterly-grid']);
 
+const itemMetaShape = {
+  name: z.string().max(80).optional(),
+  tags: z.array(z.string().max(24)).max(10).optional(),
+  hidden: z.boolean().optional(),
+  locked: z.boolean().optional(),
+};
+
 const imagePropsSchema = z.object({
+  ...itemMetaShape,
   src: z.string().min(1).max(2048),
   assetId: z.string().max(128).optional(),
   externalUrl: z.string().max(2048).optional(),
@@ -243,6 +300,7 @@ const imagePropsSchema = z.object({
 });
 
 const notePropsSchema = z.object({
+  ...itemMetaShape,
   text: z.string().max(2000),
   color: noteColorSchema,
   inkColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -257,6 +315,7 @@ const notePropsSchema = z.object({
 });
 
 const textPropsSchema = z.object({
+  ...itemMetaShape,
   text: z.string().max(1000),
   font: z.enum(['sans', 'hand', 'serif']),
   fontSize: z.number().finite().min(12).max(120),
@@ -272,6 +331,7 @@ const doodlePointSchema = z.tuple([
 ]);
 
 const doodlePropsSchema = z.object({
+  ...itemMetaShape,
   kind: z.enum(['heart', 'star', 'arrow', 'sparkle', 'underline', 'freeform']),
   points: z.array(doodlePointSchema).max(2000).optional(),
   strokeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
@@ -282,11 +342,13 @@ const doodlePropsSchema = z.object({
 });
 
 const titleCutoutPropsSchema = z.object({
+  ...itemMetaShape,
   text: z.string().min(1).max(60),
   seed: z.number().int(),
 });
 
 const stampPropsSchema = z.object({
+  ...itemMetaShape,
   kind: z.enum(['date', 'done']),
   text: z.string().max(40),
   inkColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
@@ -404,6 +466,14 @@ export type WsServerMessage =
   | { type: 'item_deleted'; seq: number; itemId: string; deletedAt: number; originClientId?: string; reqId?: string }
   | { type: 'board_meta'; seq: number; title: string; backgroundStyle: BoardBackground; reqId?: string }
   | { type: 'samples_cleared'; seq: number; deletedIds: string[] }
+  | {
+      type: 'board_restored';
+      seq: number;
+      title: string;
+      backgroundStyle: BoardBackground;
+      items: BoardItem[];
+      reason: 'restore' | 'template';
+    }
   | { type: 'role_changed'; role: BoardRole }
   | { type: 'ack'; reqId: string; seq: number }
   | { type: 'error'; reqId?: string; code: string; message: string }

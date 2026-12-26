@@ -162,6 +162,7 @@ export function ExportModal({
   const boardId = useBoardStore((s) => s.boardId);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
   const items = useBoardStore((s) => s.items);
+  const visibleItems = useMemo(() => items.filter((i) => !i.props.hidden), [items]);
   const commitItemUpdate = useBoardStore((s) => s.commitItemUpdate);
   const showToast = useBoardStore((s) => s.showToast);
 
@@ -220,7 +221,7 @@ export function ExportModal({
             clockSafeTop,
             boardBackground: backgroundStyle,
             boardTitle,
-            items,
+            items: visibleItems,
             worldElement: worldEl,
           })
         : await exportBoardToPng({
@@ -229,7 +230,7 @@ export function ExportModal({
             background,
             boardBackground: backgroundStyle,
             boardTitle,
-            items,
+            items: visibleItems,
             worldElement: worldEl,
             viewportElement: vpEl,
             viewport,
@@ -386,7 +387,7 @@ export function ExportModal({
         ) : (
           <>
             <WallpaperPreview
-              items={items}
+              items={visibleItems}
               preset={activePreset}
               fit={fit}
               clockSafeTop={clockSafeTop}

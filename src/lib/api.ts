@@ -6,6 +6,8 @@ import type {
   BoardRole,
   BoardSummary,
   BoardTemplateId,
+  BoardVersionDetail,
+  BoardVersionSummary,
   CreateItemInput,
   ItemPatch,
   LinkPreviewResult,
@@ -129,6 +131,46 @@ export const api = {
     request<{ seq: number; deletedIds: string[] }>(
       `/api/boards/${encodeURIComponent(boardId)}/clear-samples`,
       { method: 'POST' },
+    ),
+
+  applyTemplate: (boardId: string, templateId: BoardTemplateId) =>
+    request<{ seq: number; title: string; backgroundStyle: BoardBackground; items: BoardItem[] }>(
+      `/api/boards/${encodeURIComponent(boardId)}/apply-template`,
+      { method: 'POST', body: JSON.stringify({ templateId }) },
+    ),
+
+  listVersions: (boardId: string) =>
+    request<{ versions: BoardVersionSummary[] }>(
+      `/api/boards/${encodeURIComponent(boardId)}/versions`,
+    ),
+
+  createVersion: (boardId: string, payload?: { label?: string; reason?: 'manual' | 'auto' }) =>
+    request<{ created: boolean; version?: BoardVersionSummary; skipped?: string }>(
+      `/api/boards/${encodeURIComponent(boardId)}/versions`,
+      { method: 'POST', body: JSON.stringify(payload ?? {}) },
+    ),
+
+  getVersionDetail: (boardId: string, versionId: string) =>
+    request<BoardVersionDetail>(
+      `/api/boards/${encodeURIComponent(boardId)}/versions/${encodeURIComponent(versionId)}`,
+    ),
+
+  restoreVersion: (boardId: string, versionId: string) =>
+    request<{
+      seq: number;
+      title: string;
+      backgroundStyle: BoardBackground;
+      items: BoardItem[];
+      versions: BoardVersionSummary[];
+    }>(
+      `/api/boards/${encodeURIComponent(boardId)}/versions/${encodeURIComponent(versionId)}/restore`,
+      { method: 'POST' },
+    ),
+
+  deleteVersion: (boardId: string, versionId: string) =>
+    request<{ ok: boolean }>(
+      `/api/boards/${encodeURIComponent(boardId)}/versions/${encodeURIComponent(versionId)}`,
+      { method: 'DELETE' },
     ),
 
   createItemRest: (boardId: string, item: CreateItemInput) =>

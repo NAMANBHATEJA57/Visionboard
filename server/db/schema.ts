@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, primaryKey, index } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, blob, primaryKey, index } from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
@@ -128,4 +128,25 @@ export const assets = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (table) => [index('idx_assets_board').on(table.boardId)],
+);
+
+export const boardVersions = sqliteTable(
+  'board_versions',
+  {
+    id: text('id').primaryKey(),
+    boardId: text('board_id')
+      .notNull()
+      .references(() => boards.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    label: text('label').notNull(),
+    reason: text('reason').notNull(), // 'auto' | 'manual' | 'restore' | 'pre_restore' | 'pre_template' | 'pre_clear_samples'
+    title: text('title').notNull(),
+    backgroundStyle: text('background_style').notNull(),
+    contentHash: text('content_hash').notNull(),
+    itemsGzip: blob('items_gzip', { mode: 'buffer' }).notNull(),
+    itemCount: integer('item_count').notNull(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [index('idx_versions_board_time').on(table.boardId, table.createdAt)],
 );

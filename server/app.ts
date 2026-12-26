@@ -14,6 +14,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerBoardRoutes } from './routes/boards.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
+import { registerVersionRoutes } from './routes/versions.js';
 import { CollaborationHub } from './ws/hub.js';
 
 export interface AppInstance {
@@ -76,6 +77,7 @@ export async function buildApp(overrides?: Partial<ServerConfig>): Promise<AppIn
   app.get('/api/health', async () => ({ ok: true }));
   registerAuthRoutes(app, db, config);
   registerBoardRoutes(app, db, config, hub);
+  registerVersionRoutes(app, db, config, hub);
   registerInviteRoutes(app, db, config, hub);
   registerAssetRoutes(app, db, config);
   registerLinkPreviewRoutes(app, db, config);

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { ArrowsClockwise } from '@phosphor-icons/react';
+import { ArrowsClockwise, LockSimple } from '@phosphor-icons/react';
 import { computeAngleDeg, resizeRotatedRect, type ViewportState } from '@shared/geometry';
 import type { BoardItem, CollaboratorPresence, ItemPatch } from '@shared/types';
 import { useBoardStore } from '@/store/useBoardStore';
@@ -15,6 +15,8 @@ interface BoardItemViewProps {
   isSelected: boolean;
   isEditing: boolean;
   isReadOnly?: boolean;
+  isDimmed?: boolean;
+  isHighlighted?: boolean;
   showHandles?: boolean;
   viewport: ViewportState;
   collaboratorActivity?: CollaboratorPresence | null;
@@ -33,6 +35,8 @@ export function BoardItemView({
   isSelected,
   isEditing,
   isReadOnly = false,
+  isDimmed = false,
+  isHighlighted = false,
   showHandles = true,
   viewport,
   collaboratorActivity,
@@ -54,8 +58,11 @@ export function BoardItemView({
 
   const renderRect = ephemeral && !dragActiveRef.current ? ephemeral : item;
 
+  const isLocked = Boolean(item.props.locked);
+  const canMutate = !isReadOnly && !isLocked;
+
   const isEditablePiece =
-    !isReadOnly &&
+    canMutate &&
     (item.type === 'note' ||
       item.type === 'text' ||
       item.type === 'title_cutout' ||
@@ -66,6 +73,12 @@ export function BoardItemView({
     if (isReadOnly || activeTool === 'draw' || isEditing || e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
 
+    // Locked items stay selectable (so users can unlock from toolbar/Layers) but never drag
+    if (isLocked) {
+      setSelectedId(item.id);
+      return;
+    }
+
     if (e.shiftKey) {
       toggleSelectItem(item.id);
       return;
@@ -75,7 +88,11 @@ export function BoardItemView({
     const startClientY = e.clientY;
     const storeNow = useBoardStore.getState();
     const isGroup = storeNow.selectedIds.includes(item.id) && storeNow.selectedIds.length > 1;
-    const groupOrig = (isGroup ? storeNow.items.filter((i) => storeNow.selectedIds.includes(i.id)) : [item]).map(
+    const groupOrig = (
+      isGroup
+        ? storeNow.items.filter((i) => storeNow.selectedIds.includes(i.id) && !i.props.locked)
+        : [item]
+    ).map(
       (i) => ({ id: i.id, x: i.x, y: i.y, width: i.width, height: i.height, rotation: i.rotation }),
     );
     const orig = { x: item.x, y: item.y, width: item.width, height: item.height, rotation: item.rotation };
@@ -375,8 +392,10 @@ export function BoardItemView({
         height: `${renderRect.height}px`,
         transform: `translate3d(${renderRect.x}px, ${renderRect.y}px, 0) rotate(${renderRect.rotation}deg)`,
         transformOrigin: 'center center',
-        cursor: isReadOnly ? 'default' : activeTool === 'draw' ? 'crosshair' : isEditing ? 'text' : 'grab',
-        pointerEvents: activeTool === 'draw' ? 'none' : 'auto',
+        cursor: isReadOnly ? 'default' : activeTool === 'draw' ? 'crosshair' : isLocked ? 'default' : isEditing ? 'text' : 'grab',
+        pointerEvents: activeTool === 'draw' || isDimmed ? 'none' : 'auto',
+        opacity: isDimmed ? 0.14 : 1,
+        transition: 'opacity 180ms ease',
         touchAction: isEditing ? 'auto' : 'none',
       }}
     >
@@ -483,17 +502,44 @@ export function BoardItemView({
         </div>
       )}
 
+      {/* Search / Layer focus highlight pulse halo */}
+      {isHighlighted && (
+        <div
+          data-export-ignore="true"
+          className="pointer-events-none absolute -inset-2 rounded-lg"
+          style={{
+            border: '2.5px solid var(--color-accent-lavender)',
+            boxShadow: '0 0 0 6px rgba(106, 84, 136, 0.22)',
+          }}
+        />
+      )}
+
       {/* Understated selection bounding box + resize & rotate handles */}
       {isSelected && !isReadOnly && (
         <div
           data-export-ignore="true"
           className="pointer-events-none absolute -inset-[5px] rounded-[4px]"
           style={{
-            border: '1.5px solid var(--color-selection)',
+            border: isLocked
+              ? '1.5px dashed var(--color-accent-butter-deep)'
+              : '1.5px solid var(--color-selection)',
             boxShadow: '0 0 0 1px rgba(255,253,249,0.65)',
           }}
         >
-          {showHandles && !isEditing &&
+          {isLocked && (
+            <span
+              className="absolute -top-3 -right-3 flex h-5 w-5 items-center justify-center rounded-full shadow-sm"
+              style={{
+                backgroundColor: 'var(--color-pastel-butter)',
+                border: '1px solid var(--color-accent-butter-deep)',
+                color: 'var(--color-accent-butter-deep)',
+              }}
+              aria-hidden="true"
+            >
+              <LockSimple size={11} weight="fill" />
+            </span>
+          )}
+          {!isLocked && showHandles && !isEditing &&
             HANDLES.map((h) => (
               <div
                 key={h.id}
@@ -510,7 +556,7 @@ export function BoardItemView({
             ))}
 
           {/* Rotation stem & handle */}
-          {showHandles && !isEditing && (
+          {!isLocked && showHandles && !isEditing && (
             <div className="pointer-events-none absolute -bottom-9 left-1/2 flex -translate-x-1/2 flex-col items-center">
               <div
                 className="h-3.5 w-[1.5px]"

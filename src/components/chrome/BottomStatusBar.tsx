@@ -4,9 +4,12 @@ import {
   CheckCircle,
   CloudSlash,
   CornersOut,
+  MagnifyingGlass,
   Minus,
+  Play,
   Plus,
   Sparkle,
+  Stack,
   WarningCircle,
 } from '@phosphor-icons/react';
 import { useBoardStore } from '@/store/useBoardStore';
@@ -29,6 +32,9 @@ export function BottomStatusBar({
   const canUndo = useBoardStore((s) => s.canUndo);
   const canRedo = useBoardStore((s) => s.canRedo);
   const saveStatus = useBoardStore((s) => s.saveStatus);
+  const activePanel = useBoardStore((s) => s.activePanel);
+  const setActivePanel = useBoardStore((s) => s.setActivePanel);
+  const setPresentationMode = useBoardStore((s) => s.setPresentationMode);
   const undo = useBoardStore((s) => s.undo);
   const redo = useBoardStore((s) => s.redo);
 
@@ -136,24 +142,28 @@ export function BottomStatusBar({
           </button>
         </div>
 
-        {/* Single atomic live region for autosave status */}
-        <div
-          className="floating-panel flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap"
+        {/* Single atomic live region for autosave status — click to open Version History */}
+        <button
+          type="button"
+          onClick={() => setActivePanel(activePanel === 'history' ? 'none' : 'history')}
+          aria-pressed={activePanel === 'history'}
+          title="Open version history"
+          className="floating-panel flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-colors hover:bg-white"
           style={{ color: statusMeta.color }}
         >
           {statusMeta.icon}
           <span role="status" aria-atomic="true">
             {statusMeta.label}
           </span>
-        </div>
+        </button>
       </div>
 
       {/* Phone & iPad portrait compact secondary strip under top pills */}
       <div
-        className="mobile-status-strip fixed flex items-center justify-between gap-2 lg:hidden"
+        className="mobile-status-strip fixed flex items-center justify-between gap-1.5 lg:hidden"
         style={{ zIndex: 'var(--z-chrome)', pointerEvents: 'none' }}
       >
-        <div className="floating-panel pointer-events-auto flex h-11 items-center gap-0.5 rounded-full p-1">
+        <div className="floating-panel pointer-events-auto flex h-10 items-center gap-0.5 rounded-full p-0.5">
           <button
             type="button"
             disabled={!canUndo}
@@ -183,7 +193,7 @@ export function BottomStatusBar({
             type="button"
             onClick={onResetZoom}
             aria-label={`Reset zoom, currently ${pct}`}
-            className="hidden h-9 min-w-[46px] items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums transition-colors active:bg-black/10 sm:flex"
+            className="hidden h-9 min-w-[44px] items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums transition-colors active:bg-black/10 sm:flex"
             style={{ color: 'var(--color-ink)' }}
           >
             {pct}
@@ -193,22 +203,64 @@ export function BottomStatusBar({
             onClick={onFitBoard}
             aria-label="Fit collage to screen"
             title="Fit to screen"
-            className="flex h-9 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-colors active:bg-black/10"
+            className="flex h-9 items-center gap-1 rounded-full px-2 text-xs font-semibold transition-colors active:bg-black/10"
             style={{ color: 'var(--color-ink)' }}
           >
             <CornersOut size={16} aria-hidden="true" />
-            <span className="sm:inline">Fit</span>
+            <span className="hidden sm:inline">Fit</span>
           </button>
         </div>
 
-        <div
-          className="floating-panel pointer-events-auto flex h-10 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold whitespace-nowrap"
-          style={{ color: statusMeta.color }}
-        >
-          {statusMeta.icon}
-          <span role="status" aria-atomic="true">
-            {statusMeta.label}
-          </span>
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          {/* Compact Search / Layers / Present triggers on phones & portrait iPads */}
+          <div className="floating-panel flex h-10 items-center gap-0.5 rounded-full p-0.5">
+            <button
+              type="button"
+              onClick={() => setActivePanel(activePanel === 'search' ? 'none' : 'search')}
+              aria-label="Search and filter items"
+              aria-pressed={activePanel === 'search'}
+              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors"
+              style={{
+                backgroundColor: activePanel === 'search' ? 'var(--color-ink)' : 'transparent',
+                color: activePanel === 'search' ? 'var(--color-on-ink)' : 'var(--color-ink)',
+              }}
+            >
+              <MagnifyingGlass size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivePanel(activePanel === 'layers' ? 'none' : 'layers')}
+              aria-label="Open layers panel"
+              aria-pressed={activePanel === 'layers'}
+              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors"
+              style={{
+                backgroundColor: activePanel === 'layers' ? 'var(--color-ink)' : 'transparent',
+                color: activePanel === 'layers' ? 'var(--color-on-ink)' : 'var(--color-ink)',
+              }}
+            >
+              <Stack size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPresentationMode(true)}
+              aria-label="Enter presentation mode"
+              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5"
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <Play size={15} weight="fill" aria-hidden="true" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActivePanel(activePanel === 'history' ? 'none' : 'history')}
+            aria-label={`${statusMeta.label} — open version history`}
+            className="floating-panel flex h-10 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold whitespace-nowrap"
+            style={{ color: statusMeta.color }}
+          >
+            {statusMeta.icon}
+            <span className="hidden sm:inline">{statusMeta.label}</span>
+          </button>
         </div>
       </div>
     </>
