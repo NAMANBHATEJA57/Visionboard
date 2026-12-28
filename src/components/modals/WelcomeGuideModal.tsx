@@ -5,42 +5,34 @@ import {
   NotePencil,
   Play,
   Stack,
-  UsersThree,
 } from '@phosphor-icons/react';
 import { useBoardStore } from '@/store/useBoardStore';
-import { CutoutTitle } from '../pieces/CutoutTitle';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 
-const GUIDE_CARDS = [
+const GUIDE_ITEMS = [
   {
-    title: 'Add photos & die-cut stickers',
-    body: 'Upload from your device, paste a link with preview, or drop images straight on the canvas. Switch between Poster, Print, Polaroid, or Sticker.',
+    title: 'Photos & stickers',
+    body: 'Upload, link, or drop images.',
     bg: 'var(--color-pastel-blush)',
-    icon: <ImageIcon size={18} weight="bold" aria-hidden="true" />,
+    icon: <ImageIcon size={17} weight="bold" aria-hidden="true" />,
   },
   {
-    title: 'Notes, labels, doodles & stamps',
-    body: 'Drop pastel torn-paper notes and type right on them (Enter saves). Customize edges, fonts, ink colors, fasteners (tape, pin, clip), and 2027 stamps.',
+    title: 'Notes & doodles',
+    body: 'Torn notes, labels, and stamps.',
     bg: 'var(--color-pastel-butter)',
-    icon: <NotePencil size={18} weight="bold" aria-hidden="true" />,
+    icon: <NotePencil size={17} weight="bold" aria-hidden="true" />,
   },
   {
-    title: 'Arrange, layers & search',
-    body: 'Drag, resize, rotate, and multi-select (Shift+drag). Open Layers to reorder, hide, or lock pieces, and Search (Cmd/Ctrl+F) to find items by text or tag.',
+    title: 'Layers & search',
+    body: 'Drag, resize, reorder, or lock.',
     bg: 'var(--color-pastel-sage)',
-    icon: <Stack size={18} weight="bold" aria-hidden="true" />,
+    icon: <Stack size={17} weight="bold" aria-hidden="true" />,
   },
   {
-    title: 'Save, versions & share',
-    body: 'Private by default with live autosave and lean Version history (click Saved). Share boards with invite links or 8-character join codes (Editor or Viewer).',
+    title: 'Share & export',
+    body: 'Links, codes, PNGs, wallpapers.',
     bg: 'var(--color-pastel-lavender)',
-    icon: <UsersThree size={18} weight="bold" aria-hidden="true" />,
-  },
-  {
-    title: 'Present & export wallpapers',
-    body: 'Use Presentation mode to step cleanly through your collage, or Export to download crisp PNGs and Phone / Desktop wallpapers with clock safe space.',
-    bg: 'var(--color-pastel-mist)',
-    icon: <DownloadSimple size={18} weight="bold" aria-hidden="true" />,
+    icon: <DownloadSimple size={17} weight="bold" aria-hidden="true" />,
   },
 ];
 
@@ -60,13 +52,12 @@ export function WelcomeGuideModal() {
     <AccessibleDialog
       open={open}
       onClose={closeWelcomeAndComplete}
-      title="How Vision Board 2027 works"
-      description="Everything you need to arrange your year like a physical collage — at a glance."
-      maxWidthClass="max-w-lg"
+      title="How it works"
+      description="Arrange your 2027 collage in seconds."
+      maxWidthClass="max-w-md"
     >
-      <div className="mb-3 flex max-w-full flex-col items-center gap-2 overflow-hidden py-1">
-        <CutoutTitle text="Vision board 2027" seed={2027} size="sm" />
-        {alreadyDone && (
+      {alreadyDone && (
+        <div className="mb-3">
           <span
             className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
             style={{ backgroundColor: 'var(--color-pastel-sage)', color: 'var(--color-ink)' }}
@@ -74,31 +65,34 @@ export function WelcomeGuideModal() {
             <CheckCircle size={13} weight="fill" aria-hidden="true" />
             All caught up
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
-      <ul className="m-0 mb-4 list-none space-y-2 p-0">
-        {GUIDE_CARDS.map((card) => (
+      <ul className="m-0 mb-3.5 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+        {GUIDE_ITEMS.map((item) => (
           <li
-            key={card.title}
-            className="flex items-start gap-3 rounded-xl p-2.5"
+            key={item.title}
+            className="flex items-center gap-2.5 rounded-xl p-2.5 sm:flex-col sm:items-start sm:gap-2 sm:p-3"
             style={{
               backgroundColor: 'var(--color-canvas)',
               border: '1px solid var(--color-border)',
             }}
           >
             <span
-              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-              style={{ backgroundColor: card.bg, color: 'var(--color-ink)' }}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+              style={{ backgroundColor: item.bg, color: 'var(--color-ink)' }}
             >
-              {card.icon}
+              {item.icon}
             </span>
             <div className="min-w-0">
-              <p className="m-0 text-xs font-bold sm:text-[13px]" style={{ color: 'var(--color-ink)' }}>
-                {card.title}
+              <p className="m-0 text-xs font-bold leading-snug" style={{ color: 'var(--color-ink)' }}>
+                {item.title}
               </p>
-              <p className="mt-0.5 mb-0 text-[11px] leading-relaxed sm:text-xs" style={{ color: 'var(--color-ink-muted)' }}>
-                {card.body}
+              <p
+                className="mt-0.5 mb-0 text-[11px] leading-snug"
+                style={{ color: 'var(--color-ink-muted)' }}
+              >
+                {item.body}
               </p>
             </div>
           </li>
@@ -106,10 +100,9 @@ export function WelcomeGuideModal() {
       </ul>
 
       <p className="mt-0 mb-4 text-center text-[11px]" style={{ color: 'var(--color-ink-subtle)' }}>
-        Shortcuts: <kbd className="rounded border px-1 py-0.5 text-[10px]">Enter</kbd> edit ·{' '}
-        <kbd className="rounded border px-1 py-0.5 text-[10px]">Shift+drag</kbd> multi-select ·{' '}
-        <kbd className="rounded border px-1 py-0.5 text-[10px]">Cmd/Ctrl+F</kbd> search ·{' '}
-        <kbd className="rounded border px-1 py-0.5 text-[10px]">Alt</kbd> free drag
+        <kbd className="rounded border px-1 py-0.5 text-[10px]">Enter</kbd> edit ·{' '}
+        <kbd className="rounded border px-1 py-0.5 text-[10px]">Shift+drag</kbd> select ·{' '}
+        <kbd className="rounded border px-1 py-0.5 text-[10px]">Cmd/Ctrl+F</kbd> search
       </p>
 
       <div className="flex flex-col gap-2 sm:flex-row">

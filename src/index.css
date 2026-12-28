@@ -144,6 +144,44 @@
   }
 }
 
+@keyframes tourFanIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(var(--fan-y, 0px)) scale(1) rotate(var(--fan-rot, 0deg));
+  }
+}
+
+@keyframes tourCaret {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes tourNudge {
+  0%, 100% {
+    transform: translate3d(-10px, 2px, 0) rotate(-3deg);
+  }
+  50% {
+    transform: translate3d(10px, -2px, 0) rotate(3deg);
+  }
+}
+
+@keyframes tourLayerSwap {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(2deg);
+  }
+  50% {
+    transform: translate3d(-6px, -6px, 0) rotate(-2deg) scale(1.04);
+  }
+}
+
 .cutout-letter-enter {
   animation: cutoutDropIn 460ms var(--ease-out) both;
 }
@@ -153,11 +191,34 @@
   animation: splashProgress 1350ms var(--ease-out) forwards;
 }
 
+.tour-fan-in {
+  animation: tourFanIn 360ms var(--ease-out) both;
+}
+
+.tour-caret {
+  animation: tourCaret 1s steps(1, end) infinite;
+}
+
+.tour-nudge {
+  animation: tourNudge 2.8s var(--ease-out) infinite;
+}
+
+.tour-layer-swap {
+  animation: tourLayerSwap 2.4s var(--ease-out) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .popover-enter,
   .cutout-letter-enter,
-  .splash-progress-fill {
+  .splash-progress-fill,
+  .tour-fan-in,
+  .tour-caret,
+  .tour-nudge,
+  .tour-layer-swap {
     animation: none;
+  }
+  .tour-fan-in {
+    transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
   }
   .piece-shadow-rest {
     transition: none;

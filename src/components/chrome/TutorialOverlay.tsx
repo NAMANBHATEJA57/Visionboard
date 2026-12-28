@@ -11,6 +11,7 @@ import {
 } from '@phosphor-icons/react';
 import { useBoardStore } from '@/store/useBoardStore';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
+import { TutorialStepVisual } from './TutorialStepVisual';
 
 interface TourStep {
   title: string;
@@ -24,35 +25,35 @@ interface TourStep {
 const TOUR_STEPS: TourStep[] = [
   {
     title: 'Add a photo',
-    body: 'Click Photo to upload from your device, paste a link with preview, or drop an image right onto the board. Turn any photo into a Poster, Print, Polaroid, or die-cut Sticker.',
-    viewerBody: 'You have view-only access on this board. Board owners and editors use the Photo tool to add posters, prints, Polaroids, and stickers.',
+    body: 'Upload, link, or drop images — Poster, Print, Polaroid, or Sticker.',
+    viewerBody: 'Owners & editors add posters, prints, Polaroids, and stickers.',
     selector: '[data-tour="tool-photo"]',
     icon: <ImageIcon size={18} weight="bold" aria-hidden="true" />,
   },
   {
     title: 'Add a note',
-    body: 'Click Note to place a soft pastel torn-paper note, then type right on it (Enter saves). Customize its torn edge, alignment, ink color, and tape, pin, or clip.',
-    viewerBody: 'Editors can place pastel torn-paper notes, text labels, doodles, and 2027 date stamps anywhere on the board.',
+    body: 'Type right on the paper. Press Enter to save.',
+    viewerBody: 'Editors place torn notes, labels, doodles, and 2027 stamps.',
     selector: '[data-tour="tool-note"]',
     icon: <NotePencil size={18} weight="bold" aria-hidden="true" />,
   },
   {
     title: 'Move & resize a piece',
-    body: 'Drag any piece with your mouse or one finger. Grab a corner handle to resize, the bottom stem to rotate, and pinch or scroll to zoom around the collage.',
-    viewerBody: 'Pan with one finger or drag the canvas, and pinch or scroll to zoom in closer on any photo or note.',
+    body: 'Drag to move, pull corners to resize, spin the bottom stem.',
+    viewerBody: 'Drag the canvas to pan; pinch or scroll to zoom.',
     selector: '[data-board-item]',
     fallbackCanvas: true,
     icon: <ArrowsOutCardinal size={18} weight="bold" aria-hidden="true" />,
   },
   {
     title: 'Change layer order',
-    body: 'Open Layers to drag pieces front-to-back, rename them, hide or lock background items, and keep dense collages tidy.',
+    body: 'Drag rows in Layers to reorder, hide, or lock pieces.',
     selector: '[data-tour="btn-layers"]',
     icon: <Stack size={18} weight="bold" aria-hidden="true" />,
   },
   {
     title: 'Save or export your board',
-    body: 'Changes autosave live when signed in — click the Saved pill anytime for Version history. Use Export to download crisp PNGs or Phone & Desktop wallpapers.',
+    body: 'Autosaves with Version history. Export PNGs or wallpapers.',
     selector: '[data-tour="btn-export"]',
     icon: <DownloadSimple size={18} weight="bold" aria-hidden="true" />,
   },
@@ -154,7 +155,7 @@ export function TutorialOverlay() {
 
   // Compute responsive card position beside/above/below the spotlight on >= 640px screens
   const cardWidth = Math.min(340, vw - 24);
-  const cardEstHeight = 200;
+  const cardEstHeight = 304;
   let cardStyle: React.CSSProperties;
 
   if (vw < 640 || !rect) {
@@ -296,8 +297,10 @@ export function TutorialOverlay() {
               </button>
             </div>
 
+            <TutorialStepVisual stepIndex={tutorialStep} isViewer={isViewer} />
+
             <p
-              className="mt-0 mb-3.5 text-xs leading-relaxed sm:text-[13px]"
+              className="mt-0 mb-3 text-xs leading-snug sm:text-[13px]"
               style={{ color: 'var(--color-ink-muted)' }}
             >
               {isViewer && step.viewerBody ? step.viewerBody : step.body}

@@ -27,9 +27,13 @@ export function AccessibleDialog({
 
     const focusTimer = window.setTimeout(() => {
       const firstInput = panelRef.current?.querySelector<HTMLElement>(
-        'input:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        'input:not([disabled]), textarea:not([disabled])',
       );
-      firstInput?.focus();
+      if (firstInput) {
+        firstInput.focus();
+      } else {
+        panelRef.current?.focus();
+      }
     }, 10);
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -47,7 +51,10 @@ export function AccessibleDialog({
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        if (
+          e.shiftKey &&
+          (document.activeElement === first || document.activeElement === panelRef.current)
+        ) {
           e.preventDefault();
           last.focus();
         } else if (!e.shiftKey && document.activeElement === last) {
@@ -85,7 +92,8 @@ export function AccessibleDialog({
         aria-modal="true"
         aria-labelledby="dlg-title"
         aria-describedby={description ? 'dlg-desc' : undefined}
-        className={`popover-enter modal-scroll relative max-h-[90dvh] w-full ${maxWidthClass} rounded-2xl p-6`}
+        tabIndex={-1}
+        className={`popover-enter modal-scroll relative max-h-[90dvh] w-full ${maxWidthClass} rounded-2xl p-6 outline-none`}
         style={{
           backgroundColor: 'var(--color-paper)',
           border: '1px solid var(--color-border)',
