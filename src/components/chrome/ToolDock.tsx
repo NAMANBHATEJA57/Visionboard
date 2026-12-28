@@ -143,29 +143,21 @@ export function ToolDock({ getViewportCenter }: ToolDockProps) {
           />
         </button>
 
-        <div className="relative">
-          <button
-            type="button"
-            data-tour="tool-photo"
-            onClick={() => setOpenPopover(openPopover === 'photo' ? 'none' : 'photo')}
-            aria-expanded={openPopover === 'photo'}
-            aria-label="Photo: upload or paste image link"
-            title="Photo"
-            className={toolBtnClass(openPopover === 'photo')}
-          >
-            <ImageIcon
-              size={20}
-              weight={openPopover === 'photo' ? 'fill' : 'regular'}
-              aria-hidden="true"
-            />
-          </button>
-          {openPopover === 'photo' && (
-            <PhotoPopover
-              getViewportCenter={getViewportCenter}
-              onClose={() => setOpenPopover('none')}
-            />
-          )}
-        </div>
+        <button
+          type="button"
+          data-tour="tool-photo"
+          onClick={() => setOpenPopover(openPopover === 'photo' ? 'none' : 'photo')}
+          aria-expanded={openPopover === 'photo'}
+          aria-label="Photo: upload or paste image link"
+          title="Photo"
+          className={toolBtnClass(openPopover === 'photo')}
+        >
+          <ImageIcon
+            size={20}
+            weight={openPopover === 'photo' ? 'fill' : 'regular'}
+            aria-hidden="true"
+          />
+        </button>
 
         <button
           type="button"
@@ -188,29 +180,35 @@ export function ToolDock({ getViewportCenter }: ToolDockProps) {
           <TextT size={20} weight="regular" aria-hidden="true" />
         </button>
 
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setOpenPopover(openPopover === 'doodle' ? 'none' : 'doodle')}
-            aria-expanded={openPopover === 'doodle'}
-            aria-label="Doodle: stamps and freeform drawing"
-            title="Doodle"
-            className={toolBtnClass(activeTool === 'draw' || openPopover === 'doodle')}
-          >
-            <ScribbleLoop
-              size={20}
-              weight={activeTool === 'draw' || openPopover === 'doodle' ? 'fill' : 'regular'}
-              aria-hidden="true"
-            />
-          </button>
-          {openPopover === 'doodle' && (
-            <DoodlePopover
-              getViewportCenter={getViewportCenter}
-              onClose={() => setOpenPopover('none')}
-            />
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={() => setOpenPopover(openPopover === 'doodle' ? 'none' : 'doodle')}
+          aria-expanded={openPopover === 'doodle'}
+          aria-label="Doodle: stamps and freeform drawing"
+          title="Doodle"
+          className={toolBtnClass(activeTool === 'draw' || openPopover === 'doodle')}
+        >
+          <ScribbleLoop
+            size={20}
+            weight={activeTool === 'draw' || openPopover === 'doodle' ? 'fill' : 'regular'}
+            aria-hidden="true"
+          />
+        </button>
       </nav>
+
+      {/* Positioned relative to the whole dock so popovers stay centered and never clip off-screen */}
+      {openPopover === 'photo' && (
+        <PhotoPopover
+          getViewportCenter={getViewportCenter}
+          onClose={() => setOpenPopover('none')}
+        />
+      )}
+      {openPopover === 'doodle' && (
+        <DoodlePopover
+          getViewportCenter={getViewportCenter}
+          onClose={() => setOpenPopover('none')}
+        />
+      )}
     </div>
   );
 }

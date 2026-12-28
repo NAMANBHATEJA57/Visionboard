@@ -4,6 +4,7 @@ import {
   DotsSixVertical,
   Eye,
   HandPointing,
+  Layout,
   LockSimple,
 } from '@phosphor-icons/react';
 
@@ -417,6 +418,133 @@ function LayersScene() {
   );
 }
 
+function LayoutsScene() {
+  return (
+    <div className="flex h-full w-full items-center justify-center gap-2.5 px-3">
+      {/* Blank */}
+      <div
+        className="tour-fan-in flex flex-col items-center gap-1"
+        style={{
+          ['--fan-rot' as string]: '-3deg',
+          ['--fan-y' as string]: '2px',
+          animationDelay: '0ms',
+        }}
+      >
+        <div
+          className="h-[52px] w-[60px] rounded-md"
+          style={{
+            backgroundColor: 'var(--color-paper)',
+            backgroundImage: 'radial-gradient(var(--color-dot-grid) 0.8px, transparent 0.8px)',
+            backgroundSize: '8px 8px',
+            border: '1px solid var(--color-border)',
+            boxShadow: 'var(--shadow-piece)',
+          }}
+        />
+        <span className="text-[9px] font-semibold" style={{ color: 'var(--color-ink-muted)' }}>
+          Blank
+        </span>
+      </div>
+
+      {/* Yearly */}
+      <div
+        className="tour-fan-in flex flex-col items-center gap-1"
+        style={{
+          ['--fan-rot' as string]: '2deg',
+          ['--fan-y' as string]: '-1px',
+          animationDelay: '60ms',
+        }}
+      >
+        <div
+          className="flex h-[52px] w-[60px] flex-col items-center justify-center gap-1 rounded-md p-1.5"
+          style={{
+            backgroundColor: 'var(--color-paper)',
+            border: '1px solid var(--color-border)',
+            boxShadow: 'var(--shadow-piece)',
+          }}
+        >
+          <span
+            className="h-2 w-9 rounded-[2px]"
+            style={{ backgroundColor: 'var(--color-pastel-butter)' }}
+          />
+          <div className="flex w-full items-center justify-center gap-1">
+            <span
+              className="h-5 w-4 rounded-[2px]"
+              style={{ backgroundColor: 'var(--color-pastel-sage)' }}
+            />
+            <span
+              className="h-5 w-5 rounded-[2px]"
+              style={{ backgroundColor: 'var(--color-pastel-blush)' }}
+            />
+            <span
+              className="h-4 w-3 rounded-[2px]"
+              style={{ backgroundColor: 'var(--color-pastel-mist)' }}
+            />
+          </div>
+        </div>
+        <span className="text-[9px] font-semibold" style={{ color: 'var(--color-ink-muted)' }}>
+          Yearly
+        </span>
+      </div>
+
+      {/* Life areas (selected highlight) */}
+      <div
+        className="tour-fan-in flex flex-col items-center gap-1"
+        style={{
+          ['--fan-rot' as string]: '-1.5deg',
+          ['--fan-y' as string]: '-2px',
+          animationDelay: '120ms',
+        }}
+      >
+        <div
+          className="flex h-[52px] w-[60px] flex-wrap content-center items-center justify-center gap-1 rounded-md p-1.5"
+          style={{
+            backgroundColor: 'var(--color-paper)',
+            border: '1.5px solid var(--color-selection)',
+            boxShadow: 'var(--shadow-piece)',
+          }}
+        >
+          <span className="h-3.5 w-6 rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-blush)' }} />
+          <span className="h-3.5 w-6 rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-sage)' }} />
+          <span className="h-3.5 w-4 rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-butter)' }} />
+          <span className="h-3.5 w-4 rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-lavender)' }} />
+          <span className="h-3.5 w-4 rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-mist)' }} />
+        </div>
+        <span className="flex items-center gap-0.5 text-[9px] font-bold" style={{ color: 'var(--color-ink)' }}>
+          <Layout size={9} weight="bold" />
+          Life
+        </span>
+      </div>
+
+      {/* Quarterly */}
+      <div
+        className="tour-fan-in flex flex-col items-center gap-1"
+        style={{
+          ['--fan-rot' as string]: '3deg',
+          ['--fan-y' as string]: '1px',
+          animationDelay: '180ms',
+        }}
+      >
+        <div
+          className="grid h-[52px] w-[60px] grid-cols-2 gap-1 rounded-md p-1.5"
+          style={{
+            backgroundColor: 'var(--color-paper)',
+            border: '1px solid var(--color-border)',
+            boxShadow: 'var(--shadow-piece)',
+          }}
+        >
+          <span className="rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-butter)' }} />
+          <span className="rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-sage)' }} />
+          <span className="rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-blush)' }} />
+          <span className="rounded-[2px]" style={{ backgroundColor: 'var(--color-pastel-lavender)' }} />
+        </div>
+        <span className="text-[9px] font-semibold" style={{ color: 'var(--color-ink-muted)' }}>
+          Quarterly
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function SaveExportScene() {
   return (
     <div className="flex h-full w-full items-center justify-center gap-5 px-4">
@@ -521,7 +649,8 @@ export function TutorialStepVisual({ stepIndex, isViewer }: TutorialStepVisualPr
       {stepIndex === 1 && <NoteScene />}
       {stepIndex === 2 && <MoveResizeScene isViewer={isViewer} />}
       {stepIndex === 3 && <LayersScene />}
-      {stepIndex === 4 && <SaveExportScene />}
+      {stepIndex === 4 && <LayoutsScene />}
+      {stepIndex === 5 && <SaveExportScene />}
     </div>
   );
 }

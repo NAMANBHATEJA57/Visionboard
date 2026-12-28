@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { DownloadSimple, GearSix, MagnifyingGlass, Play, Question, SignIn, SignOut, Stack, UsersThree } from '@phosphor-icons/react';
+import { DownloadSimple, GearSix, Layout, MagnifyingGlass, Play, Question, SignIn, SignOut, Stack, UsersThree } from '@phosphor-icons/react';
 import { useBoardStore } from '@/store/useBoardStore';
 
 function getInitials(name: string): string {
@@ -21,6 +21,7 @@ export function TopRightCluster() {
   const setOpenPopover = useBoardStore((s) => s.setOpenPopover);
   const setActivePanel = useBoardStore((s) => s.setActivePanel);
   const setPresentationMode = useBoardStore((s) => s.setPresentationMode);
+  const openTemplateModal = useBoardStore((s) => s.openTemplateModal);
   const triggerHowToUse = useBoardStore((s) => s.triggerHowToUse);
   const setShareOpen = useBoardStore((s) => s.setShareOpen);
   const setExportOpen = useBoardStore((s) => s.setExportOpen);
@@ -136,6 +137,20 @@ export function TopRightCluster() {
           <Play size={16} weight="fill" aria-hidden="true" />
         </button>
       </div>
+
+      {/* Prominent visible "Layouts" button on laptops, desktops & landscape iPads */}
+      <button
+        type="button"
+        data-tour="btn-layouts"
+        onClick={() => openTemplateModal(isGuestPreview ? 'apply' : 'create')}
+        aria-label="Starter layouts"
+        title="Starter layouts"
+        className="floating-panel hidden h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors hover:bg-white lg:flex"
+        style={{ color: 'var(--color-ink)' }}
+      >
+        <Layout size={18} weight="regular" aria-hidden="true" />
+        <span className="whitespace-nowrap">Layouts</span>
+      </button>
 
       {/* Prominent visible "How to use" button on laptops, desktops & landscape iPads */}
       <button

@@ -189,16 +189,19 @@ export function PhotoPopover({ getViewportCenter, onClose }: PhotoPopoverProps) 
 
   return (
     <div
-      role="dialog"
-      aria-label="Add photo"
-      className="popover-enter modal-scroll above-mobile-dock fixed left-1/2 max-h-[calc(100dvh-160px)] w-[min(340px,calc(100vw-24px))] -translate-x-1/2 rounded-2xl p-4 lg:absolute lg:bottom-auto lg:top-0 lg:left-14 lg:max-h-[80dvh] lg:w-[320px] lg:translate-x-0"
-      style={{
-        backgroundColor: 'var(--color-paper)',
-        border: '1px solid var(--color-border)',
-        boxShadow: 'var(--shadow-modal)',
-        zIndex: 'var(--z-popover)',
-      }}
+      className="absolute bottom-[calc(100%+12px)] left-1/2 w-[min(340px,calc(100vw-24px))] -translate-x-1/2 lg:top-1/2 lg:bottom-auto lg:left-[calc(100%+12px)] lg:w-[320px] lg:translate-x-0 lg:-translate-y-1/2"
+      style={{ zIndex: 'var(--z-popover)' }}
     >
+      <div
+        role="dialog"
+        aria-label="Add photo"
+        className="popover-enter modal-scroll max-h-[calc(100dvh-110px)] rounded-2xl p-4 lg:max-h-[calc(100dvh-32px)]"
+        style={{
+          backgroundColor: 'var(--color-paper)',
+          border: '1px solid var(--color-border)',
+          boxShadow: 'var(--shadow-modal)',
+        }}
+      >
       <div className="mb-3 flex items-center justify-between">
         <span className="text-sm font-bold" style={{ color: 'var(--color-ink)' }}>
           Add photo
@@ -392,7 +395,7 @@ export function PhotoPopover({ getViewportCenter, onClose }: PhotoPopoverProps) 
           {preview && (
             <div className="mt-3">
               <div
-                className="relative mb-2 flex h-[156px] w-full items-center justify-center overflow-hidden rounded-xl p-2"
+                className="relative mb-2 flex h-[136px] w-full items-center justify-center overflow-hidden rounded-xl p-2"
                 style={{
                   backgroundColor: 'var(--color-canvas)',
                   border: '1px solid var(--color-border)',
@@ -425,6 +428,7 @@ export function PhotoPopover({ getViewportCenter, onClose }: PhotoPopoverProps) 
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

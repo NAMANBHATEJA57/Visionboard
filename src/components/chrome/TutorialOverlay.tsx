@@ -4,6 +4,7 @@ import {
   CheckCircle,
   DownloadSimple,
   Image as ImageIcon,
+  Layout,
   NotePencil,
   Play,
   Stack,
@@ -50,6 +51,13 @@ const TOUR_STEPS: TourStep[] = [
     body: 'Drag rows in Layers to reorder, hide, or lock pieces.',
     selector: '[data-tour="btn-layers"]',
     icon: <Stack size={18} weight="bold" aria-hidden="true" />,
+  },
+  {
+    title: 'Pick a starter layout',
+    body: 'Blank, yearly, life areas, or quarterly — every piece stays editable.',
+    viewerBody: 'Start your own new board from any editable starter layout.',
+    selector: '[data-tour="btn-layouts"]',
+    icon: <Layout size={18} weight="bold" aria-hidden="true" />,
   },
   {
     title: 'Save or export your board',

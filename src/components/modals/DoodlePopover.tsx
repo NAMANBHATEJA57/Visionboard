@@ -53,16 +53,19 @@ export function DoodlePopover({ getViewportCenter, onClose }: DoodlePopoverProps
 
   return (
     <div
-      role="dialog"
-      aria-label="Add doodle, draw, or add stamp"
-      className="popover-enter modal-scroll above-mobile-dock fixed left-1/2 max-h-[calc(100dvh-160px)] w-[min(304px,calc(100vw-24px))] -translate-x-1/2 rounded-2xl p-4 lg:absolute lg:bottom-auto lg:top-0 lg:left-14 lg:max-h-[80dvh] lg:w-[272px] lg:translate-x-0"
-      style={{
-        backgroundColor: 'var(--color-paper)',
-        border: '1px solid var(--color-border)',
-        boxShadow: 'var(--shadow-modal)',
-        zIndex: 'var(--z-popover)',
-      }}
+      className="absolute bottom-[calc(100%+12px)] left-1/2 w-[min(304px,calc(100vw-24px))] -translate-x-1/2 lg:top-1/2 lg:bottom-auto lg:left-[calc(100%+12px)] lg:w-[272px] lg:translate-x-0 lg:-translate-y-1/2"
+      style={{ zIndex: 'var(--z-popover)' }}
     >
+      <div
+        role="dialog"
+        aria-label="Add doodle, draw, or add stamp"
+        className="popover-enter modal-scroll max-h-[calc(100dvh-110px)] rounded-2xl p-4 lg:max-h-[calc(100dvh-32px)]"
+        style={{
+          backgroundColor: 'var(--color-paper)',
+          border: '1px solid var(--color-border)',
+          boxShadow: 'var(--shadow-modal)',
+        }}
+      >
       <div className="mb-3 flex items-center justify-between">
         <span className="text-sm font-bold" style={{ color: 'var(--color-ink)' }}>
           Doodles &amp; Stamps
@@ -227,6 +230,7 @@ export function DoodlePopover({ getViewportCenter, onClose }: DoodlePopoverProps
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }

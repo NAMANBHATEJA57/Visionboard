@@ -4,6 +4,7 @@ import {
   CheckCircle,
   CloudSlash,
   CornersOut,
+  Layout,
   MagnifyingGlass,
   Minus,
   Play,
@@ -34,8 +35,10 @@ export function BottomStatusBar({
   const canRedo = useBoardStore((s) => s.canRedo);
   const saveStatus = useBoardStore((s) => s.saveStatus);
   const activePanel = useBoardStore((s) => s.activePanel);
+  const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
   const setActivePanel = useBoardStore((s) => s.setActivePanel);
   const setPresentationMode = useBoardStore((s) => s.setPresentationMode);
+  const openTemplateModal = useBoardStore((s) => s.openTemplateModal);
   const triggerHowToUse = useBoardStore((s) => s.triggerHowToUse);
   const undo = useBoardStore((s) => s.undo);
   const redo = useBoardStore((s) => s.redo);
@@ -171,7 +174,7 @@ export function BottomStatusBar({
             disabled={!canUndo}
             onClick={undo}
             aria-label="Undo"
-            className="flex h-9 w-9 items-center justify-center rounded-full transition-colors active:bg-black/10 disabled:opacity-35"
+            className="flex h-9 w-8 items-center justify-center rounded-full transition-colors active:bg-black/10 disabled:opacity-35 sm:w-9"
             style={{ color: 'var(--color-ink)' }}
           >
             <ArrowCounterClockwise size={17} aria-hidden="true" />
@@ -181,7 +184,7 @@ export function BottomStatusBar({
             disabled={!canRedo}
             onClick={redo}
             aria-label="Redo"
-            className="flex h-9 w-9 items-center justify-center rounded-full transition-colors active:bg-black/10 disabled:opacity-35"
+            className="flex h-9 w-8 items-center justify-center rounded-full transition-colors active:bg-black/10 disabled:opacity-35 sm:w-9"
             style={{ color: 'var(--color-ink)' }}
           >
             <ArrowClockwise size={17} aria-hidden="true" />
@@ -205,7 +208,7 @@ export function BottomStatusBar({
             onClick={onFitBoard}
             aria-label="Fit collage to screen"
             title="Fit to screen"
-            className="flex h-9 items-center gap-1 rounded-full px-2 text-xs font-semibold transition-colors active:bg-black/10"
+            className="flex h-9 w-8 items-center justify-center gap-1 rounded-full transition-colors active:bg-black/10 sm:w-auto sm:px-2 sm:text-xs sm:font-semibold"
             style={{ color: 'var(--color-ink)' }}
           >
             <CornersOut size={16} aria-hidden="true" />
@@ -214,14 +217,14 @@ export function BottomStatusBar({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">
-          {/* Compact Search / Layers / Present triggers on phones & portrait iPads */}
+          {/* Compact Search / Layers / Present / Layouts / Help triggers on phones & portrait iPads */}
           <div className="floating-panel flex h-10 items-center gap-0.5 rounded-full p-0.5">
             <button
               type="button"
               onClick={() => setActivePanel(activePanel === 'search' ? 'none' : 'search')}
               aria-label="Search and filter items"
               aria-pressed={activePanel === 'search'}
-              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors"
+              className="flex h-9 w-8 items-center justify-center rounded-full transition-colors sm:w-9"
               style={{
                 backgroundColor: activePanel === 'search' ? 'var(--color-ink)' : 'transparent',
                 color: activePanel === 'search' ? 'var(--color-on-ink)' : 'var(--color-ink)',
@@ -235,7 +238,7 @@ export function BottomStatusBar({
               onClick={() => setActivePanel(activePanel === 'layers' ? 'none' : 'layers')}
               aria-label="Open layers panel"
               aria-pressed={activePanel === 'layers'}
-              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors"
+              className="flex h-9 w-8 items-center justify-center rounded-full transition-colors sm:w-9"
               style={{
                 backgroundColor: activePanel === 'layers' ? 'var(--color-ink)' : 'transparent',
                 color: activePanel === 'layers' ? 'var(--color-on-ink)' : 'var(--color-ink)',
@@ -247,17 +250,29 @@ export function BottomStatusBar({
               type="button"
               onClick={() => setPresentationMode(true)}
               aria-label="Enter presentation mode"
-              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5"
+              className="flex h-9 w-8 items-center justify-center rounded-full transition-colors hover:bg-black/5 sm:w-9"
               style={{ color: 'var(--color-ink)' }}
             >
               <Play size={15} weight="fill" aria-hidden="true" />
             </button>
             <button
               type="button"
+              data-tour="btn-layouts"
+              onClick={() => openTemplateModal(isGuestPreview ? 'apply' : 'create')}
+              aria-label="Starter layouts"
+              title="Starter layouts"
+              className="flex h-9 w-8 items-center justify-center gap-1 rounded-full transition-colors hover:bg-black/5 sm:w-auto sm:px-2 sm:text-xs sm:font-semibold"
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <Layout size={16} weight="regular" aria-hidden="true" />
+              <span className="hidden sm:inline">Layouts</span>
+            </button>
+            <button
+              type="button"
               onClick={triggerHowToUse}
               aria-label="How to use"
               title="How to use"
-              className="flex h-9 items-center justify-center gap-1 rounded-full px-2 text-xs font-semibold transition-colors hover:bg-black/5"
+              className="flex h-9 w-8 items-center justify-center gap-1 rounded-full transition-colors hover:bg-black/5 sm:w-auto sm:px-2 sm:text-xs sm:font-semibold"
               style={{ color: 'var(--color-ink)' }}
             >
               <Question size={16} weight="bold" aria-hidden="true" />
@@ -269,7 +284,7 @@ export function BottomStatusBar({
             type="button"
             onClick={() => setActivePanel(activePanel === 'history' ? 'none' : 'history')}
             aria-label={`${statusMeta.label} — open version history`}
-            className="floating-panel flex h-10 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold whitespace-nowrap"
+            className="floating-panel flex h-10 w-8 items-center justify-center gap-1 rounded-full text-[11px] font-semibold whitespace-nowrap sm:w-auto sm:px-2.5"
             style={{ color: statusMeta.color }}
           >
             {statusMeta.icon}

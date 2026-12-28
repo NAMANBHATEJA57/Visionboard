@@ -1364,7 +1364,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
 
     setTutorialStep: (step) =>
-      set({ tutorialStep: Math.max(0, Math.min(4, step)) }),
+      set({ tutorialStep: Math.max(0, Math.min(5, step)) }),
 
     replayTutorial: () =>
       set({
