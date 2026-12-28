@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useBoardStore } from '@/store/useBoardStore';
 import { CutoutTitle } from '../pieces/CutoutTitle';
 
@@ -9,6 +9,8 @@ export function SplashScreen() {
   const [minElapsed, setMinElapsed] = useState(false);
   const [fading, setFading] = useState(false);
   const [unmounted, setUnmounted] = useState(false);
+  const startedFadeRef = useRef(false);
+  const fadeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -18,14 +20,23 @@ export function SplashScreen() {
   }, []);
 
   useEffect(() => {
-    if (authLoading || !minElapsed || fading) return;
+    return () => {
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (authLoading || !minElapsed || startedFadeRef.current) return;
+    startedFadeRef.current = true;
     setFading(true);
-    const fadeTimer = window.setTimeout(() => {
+    fadeTimerRef.current = window.setTimeout(() => {
+      fadeTimerRef.current = null;
       setUnmounted(true);
       setSplashDone(true);
     }, 340);
-    return () => window.clearTimeout(fadeTimer);
-  }, [authLoading, minElapsed, fading, setSplashDone]);
+  }, [authLoading, minElapsed, setSplashDone]);
 
   if (unmounted) return null;
 
