@@ -299,7 +299,7 @@ export function buildSampleItems(boardId: string, ownerId: string): BoardItem[] 
       deletedAt: null,
       isSample: true,
       props: {
-        text: 'keep things tactile',
+        text: 'keep things simple',
         font: 'serif',
         fontSize: 21,
         color: '#2E2A26',

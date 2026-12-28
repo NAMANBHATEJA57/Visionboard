@@ -1,7 +1,7 @@
 {
   "name": "Vision Board 2027",
   "short_name": "VisionBoard",
-  "description": "A tactile, softly pastel collage workspace for personal and shared vision boards.",
+  "description": "A softly pastel collage space for personal and shared vision boards.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
