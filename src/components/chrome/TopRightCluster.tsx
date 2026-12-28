@@ -135,17 +135,19 @@ export function TopRightCluster() {
         >
           <Play size={16} weight="fill" aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          onClick={triggerHowToUse}
-          aria-label="How to use"
-          title="How to use"
-          className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5"
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <Question size={17} aria-hidden="true" />
-        </button>
       </div>
+
+      {/* Prominent visible "How to use" button on laptops, desktops & landscape iPads */}
+      <button
+        type="button"
+        onClick={triggerHowToUse}
+        aria-label="How to use Vision Board 2027"
+        className="floating-panel hidden h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors hover:bg-white lg:flex"
+        style={{ color: 'var(--color-ink)' }}
+      >
+        <Question size={18} weight="bold" aria-hidden="true" />
+        <span className="whitespace-nowrap">How to use</span>
+      </button>
 
       {/* Export button */}
       <button

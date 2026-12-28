@@ -8,6 +8,7 @@ import {
   Minus,
   Play,
   Plus,
+  Question,
   Sparkle,
   Stack,
   WarningCircle,
@@ -35,6 +36,7 @@ export function BottomStatusBar({
   const activePanel = useBoardStore((s) => s.activePanel);
   const setActivePanel = useBoardStore((s) => s.setActivePanel);
   const setPresentationMode = useBoardStore((s) => s.setPresentationMode);
+  const triggerHowToUse = useBoardStore((s) => s.triggerHowToUse);
   const undo = useBoardStore((s) => s.undo);
   const redo = useBoardStore((s) => s.redo);
 
@@ -249,6 +251,17 @@ export function BottomStatusBar({
               style={{ color: 'var(--color-ink)' }}
             >
               <Play size={15} weight="fill" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={triggerHowToUse}
+              aria-label="How to use"
+              title="How to use"
+              className="flex h-9 items-center justify-center gap-1 rounded-full px-2 text-xs font-semibold transition-colors hover:bg-black/5"
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <Question size={16} weight="bold" aria-hidden="true" />
+              <span className="hidden sm:inline">Help</span>
             </button>
           </div>
 

@@ -7,6 +7,7 @@ import { BoardSwitcherPill } from './components/chrome/BoardSwitcherPill';
 import { BottomStatusBar } from './components/chrome/BottomStatusBar';
 import { ContextualToolbar } from './components/chrome/ContextualToolbar';
 import { PresentationBar } from './components/chrome/PresentationBar';
+import { SplashScreen } from './components/chrome/SplashScreen';
 import { ToolDock } from './components/chrome/ToolDock';
 import { TopRightCluster } from './components/chrome/TopRightCluster';
 import { TutorialOverlay } from './components/chrome/TutorialOverlay';
@@ -16,6 +17,7 @@ import { ExportModal } from './components/modals/ExportModal';
 import { RevokedNoticeModal } from './components/modals/RevokedNoticeModal';
 import { ShareModal } from './components/modals/ShareModal';
 import { TemplateModal } from './components/modals/TemplateModal';
+import { WelcomeGuideModal } from './components/modals/WelcomeGuideModal';
 import { LayersPanel } from './components/panels/LayersPanel';
 import { SearchPanel } from './components/panels/SearchPanel';
 import { VersionHistoryPanel } from './components/panels/VersionHistoryPanel';
@@ -185,7 +187,9 @@ export function App() {
       <TemplateModal />
       <AccountModal />
       <ShareModal />
+      <WelcomeGuideModal />
       <TutorialOverlay />
+      <SplashScreen />
       <ExportModal
         getWorldElement={() => viewportRef.current?.getWorldElement() ?? null}
         getViewportElement={() => viewportRef.current?.getViewportElement() ?? null}

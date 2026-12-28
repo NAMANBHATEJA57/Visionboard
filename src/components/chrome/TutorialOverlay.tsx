@@ -5,6 +5,7 @@ import {
   DownloadSimple,
   Image as ImageIcon,
   NotePencil,
+  Play,
   Stack,
   X,
 } from '@phosphor-icons/react';
@@ -99,6 +100,7 @@ export function TutorialOverlay() {
   const myRole = useBoardStore((s) => s.myRole);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
   const setTutorialStep = useBoardStore((s) => s.setTutorialStep);
+  const replayTutorial = useBoardStore((s) => s.replayTutorial);
   const finishTutorial = useBoardStore((s) => s.finishTutorial);
   const closeTutorialTips = useBoardStore((s) => s.closeTutorialTips);
 
@@ -388,14 +390,29 @@ export function TutorialOverlay() {
           <li><strong style={{ color: 'var(--color-ink)' }}>Layers &amp; History:</strong> Open Layers to reorder, hide, or lock; click <strong style={{ color: 'var(--color-ink)' }}>Saved</strong> for snapshots.</li>
         </ul>
 
-        <button
-          type="button"
-          onClick={closeTutorialTips}
-          className="min-h-[42px] w-full rounded-xl text-sm font-semibold transition-opacity hover:opacity-90"
-          style={{ backgroundColor: 'var(--color-ink)', color: 'var(--color-on-ink)' }}
-        >
-          Got it
-        </button>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={replayTutorial}
+            className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold transition-colors hover:bg-black/5"
+            style={{
+              backgroundColor: 'var(--color-canvas)',
+              border: '1px solid var(--color-border-strong)',
+              color: 'var(--color-ink)',
+            }}
+          >
+            <Play size={14} weight="fill" aria-hidden="true" />
+            Play how-to again
+          </button>
+          <button
+            type="button"
+            onClick={closeTutorialTips}
+            className="min-h-[42px] flex-1 rounded-xl px-3 text-sm font-semibold transition-opacity hover:opacity-90"
+            style={{ backgroundColor: 'var(--color-ink)', color: 'var(--color-on-ink)' }}
+          >
+            Got it
+          </button>
+        </div>
       </AccessibleDialog>
     </>
   );

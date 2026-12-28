@@ -6,6 +6,7 @@ interface CutoutTitleProps {
   seed: number;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
+  animateEntrance?: boolean;
   isEditing?: boolean;
   onStartEdit?: () => void;
   onCommitText?: (text: string) => void;
@@ -27,6 +28,7 @@ export function CutoutTitle({
   seed,
   size = 'lg',
   className = '',
+  animateEntrance = false,
   isEditing = false,
   onStartEdit,
   onCommitText,
@@ -111,6 +113,7 @@ export function CutoutTitle({
           <span
             key={idx}
             aria-hidden="true"
+            className={animateEntrance ? 'cutout-letter-enter' : undefined}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -123,6 +126,10 @@ export function CutoutTitle({
               fontSize: sizing.fontSize,
               padding: `${Math.round(spec.paddingY * sizing.padScale)}px ${Math.round(spec.paddingX * sizing.padScale)}px`,
               transform: `translateY(${spec.offsetY.toFixed(1)}px) rotate(${spec.rotation.toFixed(1)}deg) scale(${spec.scale.toFixed(2)})`,
+              ['--cutout-y' as string]: `${spec.offsetY.toFixed(1)}px`,
+              ['--cutout-rot' as string]: `${spec.rotation.toFixed(1)}deg`,
+              ['--cutout-scale' as string]: `${spec.scale.toFixed(2)}`,
+              animationDelay: animateEntrance ? `${idx * 42}ms` : undefined,
               clipPath: spec.clipPath,
               WebkitClipPath: spec.clipPath,
               boxShadow: '1px 2px 5px rgba(46, 42, 38, 0.16)',

@@ -117,8 +117,46 @@
   }
 }
 
+@keyframes cutoutDropIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.84) rotate(0deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.04) rotate(var(--cutout-rot, 0deg));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(var(--cutout-y, 0px)) rotate(var(--cutout-rot, 0deg)) scale(var(--cutout-scale, 1));
+  }
+}
+
+@keyframes splashProgress {
+  0% {
+    transform: scaleX(0.06);
+  }
+  60% {
+    transform: scaleX(0.76);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.cutout-letter-enter {
+  animation: cutoutDropIn 460ms var(--ease-out) both;
+}
+
+.splash-progress-fill {
+  transform-origin: left center;
+  animation: splashProgress 1350ms var(--ease-out) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .popover-enter {
+  .popover-enter,
+  .cutout-letter-enter,
+  .splash-progress-fill {
     animation: none;
   }
   .piece-shadow-rest {

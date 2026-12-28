@@ -105,7 +105,9 @@ interface BoardStoreState {
   previewVersion: BoardVersionDetail | null;
   autoSnapshotsEnabled: boolean;
 
-  // On-demand first-use tutorial
+  // On-demand first-use tutorial & animated splash
+  splashDone: boolean;
+  welcomeModalOpen: boolean;
   tutorialOpen: boolean;
   tutorialStep: number;
   tutorialTipsOpen: boolean;
@@ -187,8 +189,11 @@ interface BoardStoreState {
   setItemMeta: (itemId: string, patch: ItemMetaProps) => void;
   moveItemToVisualIndex: (itemId: string, visualIndex: number) => void;
 
-  // Tutorial actions (never auto-opens; runs once per user/guest device)
+  // Splash & tutorial actions
+  setSplashDone: (done: boolean) => void;
+  closeWelcomeAndComplete: () => void;
   triggerHowToUse: () => void;
+  replayTutorial: () => void;
   setTutorialStep: (step: number) => void;
   finishTutorial: () => void;
   closeTutorialTips: () => void;
@@ -681,6 +686,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     previewVersion: null,
     autoSnapshotsEnabled: readAutoSnapshotsPref(),
 
+    splashDone: false,
+    welcomeModalOpen: false,
     tutorialOpen: false,
     tutorialStep: 0,
     tutorialTipsOpen: false,
@@ -1328,34 +1335,49 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       }
     },
 
-    triggerHowToUse: () => {
+    setSplashDone: (done) => {
+      set({ splashDone: done });
+      if (!done) return;
       const state = get();
-      const done = state.isGuestPreview
+      // Auto-open the friendly "How it works" popup once for first-time users right after splash fades
+      const alreadyDone = state.isGuestPreview
         ? state.guestTutorialDone
         : Boolean(state.user?.tutorialCompletedAt);
-      if (done) {
-        set({
-          tutorialTipsOpen: true,
-          tutorialOpen: false,
-          openPopover: 'none',
-          activePanel: 'none',
-        });
-      } else {
-        set({
-          tutorialOpen: true,
-          tutorialStep: 0,
-          tutorialTipsOpen: false,
-          openPopover: 'none',
-          activePanel: 'none',
-          selectedId: null,
-          selectedIds: [],
-          editingId: null,
-        });
+      if (!alreadyDone && !state.authModalOpen && !state.revokedReason) {
+        set({ welcomeModalOpen: true });
       }
+    },
+
+    closeWelcomeAndComplete: () => {
+      set({ welcomeModalOpen: false });
+      get().finishTutorial();
+    },
+
+    triggerHowToUse: () => {
+      set({
+        welcomeModalOpen: true,
+        tutorialTipsOpen: false,
+        tutorialOpen: false,
+        openPopover: 'none',
+        activePanel: 'none',
+      });
     },
 
     setTutorialStep: (step) =>
       set({ tutorialStep: Math.max(0, Math.min(4, step)) }),
+
+    replayTutorial: () =>
+      set({
+        welcomeModalOpen: false,
+        tutorialTipsOpen: false,
+        tutorialOpen: true,
+        tutorialStep: 0,
+        openPopover: 'none',
+        activePanel: 'none',
+        selectedId: null,
+        selectedIds: [],
+        editingId: null,
+      }),
 
     finishTutorial: () => {
       const state = get();
