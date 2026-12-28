@@ -146,6 +146,7 @@ export function ToolDock({ getViewportCenter }: ToolDockProps) {
         <div className="relative">
           <button
             type="button"
+            data-tour="tool-photo"
             onClick={() => setOpenPopover(openPopover === 'photo' ? 'none' : 'photo')}
             aria-expanded={openPopover === 'photo'}
             aria-label="Photo: upload or paste image link"
@@ -168,6 +169,7 @@ export function ToolDock({ getViewportCenter }: ToolDockProps) {
 
         <button
           type="button"
+          data-tour="tool-note"
           onClick={handleAddNote}
           aria-label="Add torn-paper note"
           title="Note"

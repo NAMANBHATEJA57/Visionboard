@@ -9,6 +9,7 @@ import { ContextualToolbar } from './components/chrome/ContextualToolbar';
 import { PresentationBar } from './components/chrome/PresentationBar';
 import { ToolDock } from './components/chrome/ToolDock';
 import { TopRightCluster } from './components/chrome/TopRightCluster';
+import { TutorialOverlay } from './components/chrome/TutorialOverlay';
 import { AccountModal } from './components/modals/AccountModal';
 import { AuthModal } from './components/modals/AuthModal';
 import { ExportModal } from './components/modals/ExportModal';
@@ -184,6 +185,7 @@ export function App() {
       <TemplateModal />
       <AccountModal />
       <ShareModal />
+      <TutorialOverlay />
       <ExportModal
         getWorldElement={() => viewportRef.current?.getWorldElement() ?? null}
         getViewportElement={() => viewportRef.current?.getViewportElement() ?? null}

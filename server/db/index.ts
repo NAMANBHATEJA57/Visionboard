@@ -68,6 +68,12 @@ function runMigrations(sqlite: Database.Database): void {
     })();
     sqlite.pragma('foreign_keys = ON');
   }
+
+  // 3. Add nullable tutorial_completed_at column on users for cross-device tutorial persistence
+  const userCols = sqlite.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+  if (userCols.length > 0 && !userCols.some((c) => c.name === 'tutorial_completed_at')) {
+    sqlite.exec('ALTER TABLE users ADD COLUMN tutorial_completed_at INTEGER;');
+  }
 }
 
 export function initDatabase(dbPath: string, uploadsDir: string): {
@@ -91,7 +97,8 @@ export function initDatabase(dbPath: string, uploadsDir: string): {
       display_name TEXT NOT NULL,
       avatar_color TEXT NOT NULL,
       password_hash TEXT NOT NULL,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      tutorial_completed_at INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS sessions (

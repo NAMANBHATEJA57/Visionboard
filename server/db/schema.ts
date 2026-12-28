@@ -7,6 +7,7 @@ export const users = sqliteTable('users', {
   avatarColor: text('avatar_color').notNull(),
   passwordHash: text('password_hash').notNull(),
   createdAt: integer('created_at').notNull(),
+  tutorialCompletedAt: integer('tutorial_completed_at'),
 });
 
 export const sessions = sqliteTable(

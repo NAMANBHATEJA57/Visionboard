@@ -86,6 +86,7 @@ export function getUserFromToken(
       displayName: users.displayName,
       avatarColor: users.avatarColor,
       createdAt: users.createdAt,
+      tutorialCompletedAt: users.tutorialCompletedAt,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))

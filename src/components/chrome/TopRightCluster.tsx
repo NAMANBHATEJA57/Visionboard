@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { DownloadSimple, GearSix, MagnifyingGlass, Play, SignIn, SignOut, Stack, UsersThree } from '@phosphor-icons/react';
+import { DownloadSimple, GearSix, MagnifyingGlass, Play, Question, SignIn, SignOut, Stack, UsersThree } from '@phosphor-icons/react';
 import { useBoardStore } from '@/store/useBoardStore';
 
 function getInitials(name: string): string {
@@ -21,6 +21,7 @@ export function TopRightCluster() {
   const setOpenPopover = useBoardStore((s) => s.setOpenPopover);
   const setActivePanel = useBoardStore((s) => s.setActivePanel);
   const setPresentationMode = useBoardStore((s) => s.setPresentationMode);
+  const triggerHowToUse = useBoardStore((s) => s.triggerHowToUse);
   const setShareOpen = useBoardStore((s) => s.setShareOpen);
   const setExportOpen = useBoardStore((s) => s.setExportOpen);
   const setAccountModalOpen = useBoardStore((s) => s.setAccountModalOpen);
@@ -111,6 +112,7 @@ export function TopRightCluster() {
         </button>
         <button
           type="button"
+          data-tour="btn-layers"
           onClick={() => setActivePanel(activePanel === 'layers' ? 'none' : 'layers')}
           aria-label="Open layers panel"
           aria-pressed={activePanel === 'layers'}
@@ -133,11 +135,22 @@ export function TopRightCluster() {
         >
           <Play size={16} weight="fill" aria-hidden="true" />
         </button>
+        <button
+          type="button"
+          onClick={triggerHowToUse}
+          aria-label="How to use"
+          title="How to use"
+          className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5"
+          style={{ color: 'var(--color-ink)' }}
+        >
+          <Question size={17} aria-hidden="true" />
+        </button>
       </div>
 
       {/* Export button */}
       <button
         type="button"
+        data-tour="btn-export"
         onClick={() => setExportOpen(true)}
         aria-label="Export vision board"
         className="floating-panel flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-semibold transition-colors hover:bg-white sm:px-3.5"

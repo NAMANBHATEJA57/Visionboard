@@ -229,6 +229,7 @@ export function BottomStatusBar({
             </button>
             <button
               type="button"
+              data-tour="btn-layers"
               onClick={() => setActivePanel(activePanel === 'layers' ? 'none' : 'layers')}
               aria-label="Open layers panel"
               aria-pressed={activePanel === 'layers'}

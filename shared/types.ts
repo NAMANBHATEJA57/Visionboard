@@ -128,6 +128,7 @@ export interface UserSummary {
   displayName: string;
   avatarColor: string;
   createdAt: number;
+  tutorialCompletedAt?: number | null;
 }
 
 export interface BoardPreviewRect {

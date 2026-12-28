@@ -71,7 +71,11 @@ export const api = {
 
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
-  updateProfile: (payload: { displayName?: string; avatarColor?: string }) =>
+  updateProfile: (payload: {
+    displayName?: string;
+    avatarColor?: string;
+    tutorialCompleted?: boolean;
+  }) =>
     request<{ user: UserSummary }>('/api/auth/me', {
       method: 'PATCH',
       body: JSON.stringify(payload),

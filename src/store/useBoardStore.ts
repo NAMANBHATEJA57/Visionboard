@@ -105,6 +105,12 @@ interface BoardStoreState {
   previewVersion: BoardVersionDetail | null;
   autoSnapshotsEnabled: boolean;
 
+  // On-demand first-use tutorial
+  tutorialOpen: boolean;
+  tutorialStep: number;
+  tutorialTipsOpen: boolean;
+  guestTutorialDone: boolean;
+
   // History & persistence
   canUndo: boolean;
   canRedo: boolean;
@@ -180,6 +186,12 @@ interface BoardStoreState {
   // Layers & item metadata
   setItemMeta: (itemId: string, patch: ItemMetaProps) => void;
   moveItemToVisualIndex: (itemId: string, visualIndex: number) => void;
+
+  // Tutorial actions (never auto-opens; runs once per user/guest device)
+  triggerHowToUse: () => void;
+  setTutorialStep: (step: number) => void;
+  finishTutorial: () => void;
+  closeTutorialTips: () => void;
   setMembers: (members: BoardMember[]) => void;
   setFollowingClientId: (clientId: string | null) => void;
   jumpToCollaborator: (clientId: string) => void;
@@ -236,6 +248,14 @@ let guestSnapshots: Array<{ summary: BoardVersionSummary; items: BoardItem[] }> 
 function readAutoSnapshotsPref(): boolean {
   try {
     return window.localStorage.getItem('vb_auto_snapshots') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function readGuestTutorialDone(): boolean {
+  try {
+    return window.localStorage.getItem('vb_tutorial_completed') === '1';
   } catch {
     return false;
   }
@@ -660,6 +680,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     versionsLoading: false,
     previewVersion: null,
     autoSnapshotsEnabled: readAutoSnapshotsPref(),
+
+    tutorialOpen: false,
+    tutorialStep: 0,
+    tutorialTipsOpen: false,
+    guestTutorialDone: readGuestTutorialDone(),
 
     canUndo: false,
     canRedo: false,
@@ -1302,6 +1327,61 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         get().commitItemUpdate(itemId, { zIndex: moved.zIndex }, { zIndex: nextZ }, true);
       }
     },
+
+    triggerHowToUse: () => {
+      const state = get();
+      const done = state.isGuestPreview
+        ? state.guestTutorialDone
+        : Boolean(state.user?.tutorialCompletedAt);
+      if (done) {
+        set({
+          tutorialTipsOpen: true,
+          tutorialOpen: false,
+          openPopover: 'none',
+          activePanel: 'none',
+        });
+      } else {
+        set({
+          tutorialOpen: true,
+          tutorialStep: 0,
+          tutorialTipsOpen: false,
+          openPopover: 'none',
+          activePanel: 'none',
+          selectedId: null,
+          selectedIds: [],
+          editingId: null,
+        });
+      }
+    },
+
+    setTutorialStep: (step) =>
+      set({ tutorialStep: Math.max(0, Math.min(4, step)) }),
+
+    finishTutorial: () => {
+      const state = get();
+      set({ tutorialOpen: false, tutorialStep: 0 });
+      if (state.isGuestPreview || !state.user) {
+        try {
+          window.localStorage.setItem('vb_tutorial_completed', '1');
+        } catch {
+          // ignore
+        }
+        set({ guestTutorialDone: true });
+        return;
+      }
+      if (!state.user.tutorialCompletedAt) {
+        const now = Date.now();
+        set({ user: { ...state.user, tutorialCompletedAt: now } });
+        void api
+          .updateProfile({ tutorialCompleted: true })
+          .then((res) => {
+            set({ user: res.user });
+          })
+          .catch(() => {});
+      }
+    },
+
+    closeTutorialTips: () => set({ tutorialTipsOpen: false }),
     setMembers: (members) => set({ members }),
     setFollowingClientId: (followingClientId) => set({ followingClientId }),
     jumpToCollaborator: (clientId) => {

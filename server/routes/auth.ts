@@ -184,6 +184,7 @@ export function registerAuthRoutes(
           displayName: parsed.data.displayName,
           avatarColor,
           createdAt: now,
+          tutorialCompletedAt: null,
         },
         initialBoardId: firstBoard.board.id,
         boards: listBoardsForUser(db, userId),
@@ -225,6 +226,7 @@ export function registerAuthRoutes(
           displayName: row.displayName,
           avatarColor: row.avatarColor,
           createdAt: row.createdAt,
+          tutorialCompletedAt: row.tutorialCompletedAt ?? null,
         },
         boards: listBoardsForUser(db, row.id),
       };
@@ -245,6 +247,7 @@ export function registerAuthRoutes(
       .object({
         displayName: z.string().trim().min(1).max(60).optional(),
         avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+        tutorialCompleted: z.boolean().optional(),
       })
       .safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -252,11 +255,26 @@ export function registerAuthRoutes(
     }
     const nextName = parsed.data.displayName ?? user.displayName;
     const nextColor = parsed.data.avatarColor ?? user.avatarColor;
+    const nextTutorialCompletedAt =
+      parsed.data.tutorialCompleted === true
+        ? (user.tutorialCompletedAt ?? Date.now())
+        : (user.tutorialCompletedAt ?? null);
     db.update(users)
-      .set({ displayName: nextName, avatarColor: nextColor })
+      .set({
+        displayName: nextName,
+        avatarColor: nextColor,
+        tutorialCompletedAt: nextTutorialCompletedAt,
+      })
       .where(eq(users.id, user.id))
       .run();
-    return { user: { ...user, displayName: nextName, avatarColor: nextColor } };
+    return {
+      user: {
+        ...user,
+        displayName: nextName,
+        avatarColor: nextColor,
+        tutorialCompletedAt: nextTutorialCompletedAt,
+      },
+    };
   });
 
   app.post('/api/auth/change-password', async (req, reply) => {

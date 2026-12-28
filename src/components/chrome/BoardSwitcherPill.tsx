@@ -8,6 +8,7 @@ import {
   Hash,
   Layout,
   Plus,
+  Question,
   Trash,
   Users,
 } from '@phosphor-icons/react';
@@ -129,6 +130,7 @@ export function BoardSwitcherPill() {
   const clearSamples = useBoardStore((s) => s.clearSamples);
   const openAuthModal = useBoardStore((s) => s.openAuthModal);
   const joinBoardByCode = useBoardStore((s) => s.joinBoardByCode);
+  const triggerHowToUse = useBoardStore((s) => s.triggerHowToUse);
 
   const isOpen = openPopover === 'boards';
   const isReadOnly = myRole === 'viewer' && !isGuestPreview;
@@ -366,13 +368,23 @@ export function BoardSwitcherPill() {
             <button
               type="button"
               onClick={() => void clearSamples()}
-              className="mb-3 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors hover:bg-black/5"
+              className="mb-2 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors hover:bg-black/5"
               style={{ border: '1px solid var(--color-border)', color: 'var(--color-ink-muted)' }}
             >
               <Eraser size={16} aria-hidden="true" />
               Clear sample pieces
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={triggerHowToUse}
+            className="mb-3 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors hover:bg-black/5"
+            style={{ border: '1px solid var(--color-border)', color: 'var(--color-ink)' }}
+          >
+            <Question size={16} aria-hidden="true" />
+            How to use
+          </button>
 
           <div className="my-2 border-t" style={{ borderColor: 'var(--color-border)' }} />
 
