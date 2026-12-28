@@ -51,6 +51,7 @@ export function BoardItemView({
   const broadcastActivity = useBoardStore((s) => s.broadcastActivity);
   const broadcastEphemeralTransform = useBoardStore((s) => s.broadcastEphemeralTransform);
   const ephemeral = useBoardStore((s) => s.ephemeralTransforms[item.id]);
+  const isEntering = useBoardStore((s) => Boolean(s.enteringItemIds[item.id]));
 
   const wrapperRef = useRef<HTMLDivElement>(null);
   const dragActiveRef = useRef(false);
@@ -399,7 +400,16 @@ export function BoardItemView({
         touchAction: isEditing ? 'auto' : 'none',
       }}
     >
-      {/* Piece content */}
+      {/* Piece content wrapped separately so drop-in motion never clashes with world transform */}
+      <div
+        className={
+          isEntering
+            ? item.type === 'stamp'
+              ? 'piece-stamp-in h-full w-full'
+              : 'piece-drop-in h-full w-full'
+            : 'h-full w-full'
+        }
+      >
       {item.type === 'image' && (
         <ImagePiece
           itemId={item.id}
@@ -482,6 +492,7 @@ export function BoardItemView({
           />
         </div>
       )}
+      </div>
 
       {/* Collaborator live activity halo */}
       {collaboratorActivity && (

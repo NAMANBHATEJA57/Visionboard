@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { NoteColor, TextItemProps } from '@shared/types';
+import { continueBulletOnNewline } from '@/lib/textFormat';
 
 const HIGHLIGHT_MAP: Record<NoteColor, string> = {
   blush: 'rgba(241, 210, 211, 0.72)',
@@ -99,7 +100,21 @@ export function TextPiece({
           onBlur={(e) => commitOnce(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
-            if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+            if (e.key === 'Enter' && e.shiftKey) {
+              const el = e.currentTarget;
+              const next = continueBulletOnNewline(
+                el.value,
+                el.selectionStart ?? el.value.length,
+                el.selectionEnd ?? el.value.length,
+              );
+              if (next) {
+                e.preventDefault();
+                setDraft(next.value);
+                window.requestAnimationFrame(() => {
+                  inputRef.current?.setSelectionRange(next.cursor, next.cursor);
+                });
+              }
+            } else if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
               e.preventDefault();
               commitOnce(e.currentTarget.value);
             }

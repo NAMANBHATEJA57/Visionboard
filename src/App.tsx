@@ -19,7 +19,6 @@ import { ShareModal } from './components/modals/ShareModal';
 import { TemplateModal } from './components/modals/TemplateModal';
 import { WelcomeGuideModal } from './components/modals/WelcomeGuideModal';
 import { LayersPanel } from './components/panels/LayersPanel';
-import { SearchPanel } from './components/panels/SearchPanel';
 import { VersionHistoryPanel } from './components/panels/VersionHistoryPanel';
 import { useBoardStore } from './store/useBoardStore';
 
@@ -81,7 +80,6 @@ export function App() {
           />
           {!previewVersion && <ContextualToolbar />}
           <LayersPanel />
-          <SearchPanel />
           <VersionHistoryPanel />
         </>
       )}

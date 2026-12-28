@@ -5,7 +5,6 @@ import {
   CloudSlash,
   CornersOut,
   Layout,
-  MagnifyingGlass,
   Minus,
   Play,
   Plus,
@@ -36,6 +35,7 @@ export function BottomStatusBar({
   const saveStatus = useBoardStore((s) => s.saveStatus);
   const activePanel = useBoardStore((s) => s.activePanel);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
+  const openAuthModal = useBoardStore((s) => s.openAuthModal);
   const setActivePanel = useBoardStore((s) => s.setActivePanel);
   const setPresentationMode = useBoardStore((s) => s.setPresentationMode);
   const openTemplateModal = useBoardStore((s) => s.openTemplateModal);
@@ -147,12 +147,22 @@ export function BottomStatusBar({
           </button>
         </div>
 
-        {/* Single atomic live region for autosave status — click to open Version History */}
+        {/* Single atomic live region for autosave status — Version history is account-only */}
         <button
           type="button"
-          onClick={() => setActivePanel(activePanel === 'history' ? 'none' : 'history')}
-          aria-pressed={activePanel === 'history'}
-          title="Open version history"
+          onClick={() => {
+            if (isGuestPreview) {
+              openAuthModal('register');
+            } else {
+              setActivePanel(activePanel === 'history' ? 'none' : 'history');
+            }
+          }}
+          aria-pressed={!isGuestPreview && activePanel === 'history'}
+          title={
+            isGuestPreview
+              ? 'Sign in to save boards & version history'
+              : 'Open version history'
+          }
           className="floating-panel flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-colors hover:bg-white"
           style={{ color: statusMeta.color }}
         >
@@ -217,26 +227,13 @@ export function BottomStatusBar({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">
-          {/* Compact Search / Layers / Present / Layouts / Help triggers on phones & portrait iPads */}
+          {/* Compact Layers (with search & filter) / Present / Layouts / Help triggers on phones & portrait iPads */}
           <div className="floating-panel flex h-10 items-center gap-0.5 rounded-full p-0.5">
-            <button
-              type="button"
-              onClick={() => setActivePanel(activePanel === 'search' ? 'none' : 'search')}
-              aria-label="Search and filter items"
-              aria-pressed={activePanel === 'search'}
-              className="flex h-9 w-8 items-center justify-center rounded-full transition-colors sm:w-9"
-              style={{
-                backgroundColor: activePanel === 'search' ? 'var(--color-ink)' : 'transparent',
-                color: activePanel === 'search' ? 'var(--color-on-ink)' : 'var(--color-ink)',
-              }}
-            >
-              <MagnifyingGlass size={16} aria-hidden="true" />
-            </button>
             <button
               type="button"
               data-tour="btn-layers"
               onClick={() => setActivePanel(activePanel === 'layers' ? 'none' : 'layers')}
-              aria-label="Open layers panel"
+              aria-label="Open layers, search and filter"
               aria-pressed={activePanel === 'layers'}
               className="flex h-9 w-8 items-center justify-center rounded-full transition-colors sm:w-9"
               style={{
@@ -282,8 +279,18 @@ export function BottomStatusBar({
 
           <button
             type="button"
-            onClick={() => setActivePanel(activePanel === 'history' ? 'none' : 'history')}
-            aria-label={`${statusMeta.label} — open version history`}
+            onClick={() => {
+              if (isGuestPreview) {
+                openAuthModal('register');
+              } else {
+                setActivePanel(activePanel === 'history' ? 'none' : 'history');
+              }
+            }}
+            aria-label={
+              isGuestPreview
+                ? `${statusMeta.label} — sign in for version history`
+                : `${statusMeta.label} — open version history`
+            }
             className="floating-panel flex h-10 w-8 items-center justify-center gap-1 rounded-full text-[11px] font-semibold whitespace-nowrap sm:w-auto sm:px-2.5"
             style={{ color: statusMeta.color }}
           >

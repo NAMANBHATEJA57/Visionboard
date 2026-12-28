@@ -91,7 +91,9 @@ export function VersionHistoryPanel() {
   const previewVersion = useBoardStore((s) => s.previewVersion);
   const autoSnapshotsEnabled = useBoardStore((s) => s.autoSnapshotsEnabled);
   const myRole = useBoardStore((s) => s.myRole);
+  const user = useBoardStore((s) => s.user);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
+  const openAuthModal = useBoardStore((s) => s.openAuthModal);
   const saveSnapshot = useBoardStore((s) => s.saveSnapshot);
   const previewVersionById = useBoardStore((s) => s.previewVersionById);
   const clearPreviewVersion = useBoardStore((s) => s.clearPreviewVersion);
@@ -105,6 +107,7 @@ export function VersionHistoryPanel() {
 
   if (activePanel !== 'history') return null;
 
+  const isAccountOnlyBlocked = isGuestPreview || !user;
   const isReadOnly = myRole === 'viewer' && !isGuestPreview;
 
   const handleSave = async (e: React.FormEvent) => {
@@ -162,8 +165,38 @@ export function VersionHistoryPanel() {
         </button>
       </div>
 
-      {/* Save snapshot form + lean storage toggle */}
-      {!isReadOnly && (
+      {isAccountOnlyBlocked ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <span
+            className="flex h-11 w-11 items-center justify-center rounded-2xl"
+            style={{ backgroundColor: 'var(--color-pastel-lavender)', color: 'var(--color-ink)' }}
+          >
+            <ClockCounterClockwise size={22} weight="bold" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="m-0 text-sm font-bold" style={{ color: 'var(--color-ink)' }}>
+              Account required
+            </p>
+            <p className="mt-1 mb-0 text-xs leading-relaxed" style={{ color: 'var(--color-ink-muted)' }}>
+              Sign in to save boards and browse or restore version history.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActivePanel('none');
+              openAuthModal('register');
+            }}
+            className="min-h-[40px] rounded-xl px-4 text-xs font-semibold transition-opacity hover:opacity-90"
+            style={{ backgroundColor: 'var(--color-ink)', color: 'var(--color-on-ink)' }}
+          >
+            Create account / Sign in
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Save snapshot form + lean storage toggle */}
+          {!isReadOnly && (
         <div className="space-y-2 border-b p-3" style={{ borderColor: 'var(--color-border)' }}>
           <form onSubmit={(e) => void handleSave(e)} className="flex gap-1.5">
             <input
@@ -310,6 +343,8 @@ export function VersionHistoryPanel() {
           })
         )}
       </ul>
+        </>
+      )}
     </aside>
   );
 }

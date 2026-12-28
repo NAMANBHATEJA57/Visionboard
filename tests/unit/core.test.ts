@@ -10,6 +10,7 @@ import { generateCutoutSpecs, generateTornClipPath } from '../../shared/prng.js'
 import { generateInitialKeys, generateKeyBetween, sortByZIndex } from '../../shared/zIndex.js';
 import { validateItemProps } from '../../shared/types.js';
 import { UndoStack } from '../../src/lib/undoStack.js';
+import { continueBulletOnNewline, hasBullets, toggleBulletLines } from '../../src/lib/textFormat.js';
 
 describe('Fractional zIndex', () => {
   it('generates strictly ascending initial keys', () => {
@@ -145,5 +146,24 @@ describe('Sticker image schema', () => {
     expect(parsed.frameStyle).toBe('sticker');
     expect(parsed.stickerShape).toBe('heart');
     expect(parsed.stickerBorder).toBe('thick');
+  });
+});
+
+describe('Bullet pointers & emoji text', () => {
+  it('toggles bullet pointers on and off across multi-line notes including emojis', () => {
+    const raw = 'learn pottery 🎨\nread 12 novels 📚';
+    expect(hasBullets(raw)).toBe(false);
+    const bulleted = toggleBulletLines(raw);
+    expect(bulleted).toBe('• learn pottery 🎨\n• read 12 novels 📚');
+    expect(hasBullets(bulleted)).toBe(true);
+    expect(toggleBulletLines(bulleted)).toBe(raw);
+    expect(toggleBulletLines('')).toBe('• ');
+  });
+
+  it('continues bullet marker on Shift+Enter and exits on empty bullet', () => {
+    const cont = continueBulletOnNewline('• walk at dusk', 14, 14);
+    expect(cont).toEqual({ value: '• walk at dusk\n• ', cursor: 17 });
+    const exit = continueBulletOnNewline('• first\n• ', 10, 10);
+    expect(exit).toEqual({ value: '• first\n', cursor: 8 });
   });
 });

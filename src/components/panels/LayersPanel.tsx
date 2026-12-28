@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   DotsSixVertical,
@@ -6,15 +6,25 @@ import {
   EyeSlash,
   LockSimple,
   LockSimpleOpen,
+  MagnifyingGlass,
   PencilSimple,
   Stack,
   Trash,
   X,
 } from '@phosphor-icons/react';
-import { getItemDisplayName, getItemTypeLabel } from '@shared/itemMeta';
-import type { BoardItem } from '@shared/types';
+import { getItemDisplayName, getItemTypeLabel, itemMatchesFilters } from '@shared/itemMeta';
+import type { BoardItem, ItemType } from '@shared/types';
 import { sortByZIndex } from '@shared/zIndex';
 import { useBoardStore } from '@/store/useBoardStore';
+
+const TYPE_FILTERS: Array<{ id: ItemType | 'all'; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'image', label: 'Photos' },
+  { id: 'note', label: 'Notes' },
+  { id: 'text', label: 'Text' },
+  { id: 'stamp', label: 'Stamps' },
+  { id: 'doodle', label: 'Doodles' },
+];
 
 const NOTE_THUMB: Record<string, string> = {
   blush: '#F1D2D3',
@@ -99,6 +109,11 @@ export function LayersPanel() {
   const setActivePanel = useBoardStore((s) => s.setActivePanel);
   const items = useBoardStore((s) => s.items);
   const selectedIds = useBoardStore((s) => s.selectedIds);
+  const searchQuery = useBoardStore((s) => s.searchQuery);
+  const filterType = useBoardStore((s) => s.filterType);
+  const setSearchQuery = useBoardStore((s) => s.setSearchQuery);
+  const setFilterType = useBoardStore((s) => s.setFilterType);
+  const clearSearchFilters = useBoardStore((s) => s.clearSearchFilters);
   const myRole = useBoardStore((s) => s.myRole);
   const isGuestPreview = useBoardStore((s) => s.isGuestPreview);
   const focusItem = useBoardStore((s) => s.focusItem);
@@ -111,12 +126,42 @@ export function LayersPanel() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
+  const [dragStartIndex, setDragStartIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  // Focus the built-in search input when opened via Ctrl/Cmd+F
+  useEffect(() => {
+    const onFocusSearch = () => {
+      window.requestAnimationFrame(() => searchInputRef.current?.focus());
+    };
+    window.addEventListener('vb:focus-layer-search', onFocusSearch);
+    return () => window.removeEventListener('vb:focus-layer-search', onFocusSearch);
+  }, []);
 
   // Front-to-back order (highest zIndex at top)
-  const frontToBack = [...sortByZIndex(items.filter((i) => !i.deletedAt))].reverse();
+  const frontToBack = useMemo(
+    () => [...sortByZIndex(items.filter((i) => !i.deletedAt))].reverse(),
+    [items],
+  );
+  const hasFilter = searchQuery.trim() !== '' || filterType !== 'all';
+  const visibleLayers = useMemo(
+    () =>
+      hasFilter
+        ? frontToBack.filter((i) => itemMatchesFilters(i, searchQuery, filterType, []))
+        : frontToBack,
+    [frontToBack, hasFilter, searchQuery, filterType],
+  );
 
   // Scroll selected canvas item into view inside Layers panel
   const primarySelectedId = selectedIds.length === 1 ? selectedIds[0] : null;
@@ -138,25 +183,34 @@ export function LayersPanel() {
 
   // Pointer-based drag reorder (smooth across mouse, trackpad, iPad, and phones)
   const startPointerDrag = (item: BoardItem, e: React.PointerEvent) => {
-    if (isReadOnly || !e.isPrimary) return;
+    if (isReadOnly || hasFilter || !e.isPrimary) return;
     e.stopPropagation();
     e.preventDefault();
     const listEl = listRef.current;
     if (!listEl) return;
 
     const handle = e.currentTarget as HTMLElement;
-    handle.setPointerCapture(e.pointerId);
-    setDragId(item.id);
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture is unsupported
+    }
     const startIdx = frontToBack.findIndex((x) => x.id === item.id);
+    setDragId(item.id);
+    setDragStartIndex(startIdx);
     setDropIndex(startIdx);
     let currentTarget = startIdx;
+    let lastClientY = e.clientY;
+    let dragging = true;
+    let rafId: number | null = null;
 
-    const onMove = (ev: PointerEvent) => {
+    const updateDropTarget = (clientY: number) => {
       const rows = Array.from(listEl.querySelectorAll<HTMLLIElement>('li[data-layer-idx]'));
+      if (rows.length === 0) return;
       let nextIdx = rows.length - 1;
       for (let i = 0; i < rows.length; i++) {
         const rect = rows[i].getBoundingClientRect();
-        if (ev.clientY < rect.top + rect.height / 2) {
+        if (clientY < rect.top + rect.height / 2) {
           nextIdx = i;
           break;
         }
@@ -165,32 +219,79 @@ export function LayersPanel() {
       setDropIndex(nextIdx);
     };
 
+    const autoScrollStep = () => {
+      if (!dragging) return;
+      const rect = listEl.getBoundingClientRect();
+      const edgeZone = 48;
+      const baseSpeed = 8;
+      let delta = 0;
+      if (lastClientY < rect.top + edgeZone) {
+        const ratio = Math.min(2, (rect.top + edgeZone - lastClientY) / edgeZone);
+        delta = -Math.ceil(ratio * baseSpeed);
+      } else if (lastClientY > rect.bottom - edgeZone) {
+        const ratio = Math.min(2, (lastClientY - (rect.bottom - edgeZone)) / edgeZone);
+        delta = Math.ceil(ratio * baseSpeed);
+      }
+      if (delta !== 0) {
+        const prevScroll = listEl.scrollTop;
+        listEl.scrollTop += delta;
+        if (listEl.scrollTop !== prevScroll) {
+          updateDropTarget(lastClientY);
+        }
+      }
+      rafId = window.requestAnimationFrame(autoScrollStep);
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      lastClientY = ev.clientY;
+      updateDropTarget(ev.clientY);
+    };
+
+    const onListScroll = () => {
+      if (dragging) updateDropTarget(lastClientY);
+    };
+
+    const cleanup = () => {
+      dragging = false;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      listEl.removeEventListener('scroll', onListScroll);
+      dragCleanupRef.current = null;
+    };
+
     const onUp = (ev: PointerEvent) => {
       try {
         handle.releasePointerCapture(ev.pointerId);
       } catch {
         // ignore
       }
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      cleanup();
       setDragId(null);
+      setDragStartIndex(null);
       setDropIndex(null);
       if (currentTarget !== startIdx) {
         moveItemToVisualIndex(item.id, currentTarget);
       }
     };
 
+    dragCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    listEl.addEventListener('scroll', onListScroll, { passive: true });
+    rafId = window.requestAnimationFrame(autoScrollStep);
   };
 
   return (
     <aside
       data-export-ignore="true"
-      aria-label="Layers panel"
-      className="popover-enter fixed right-0 bottom-0 left-0 flex max-h-[48dvh] flex-col rounded-t-2xl border-t lg:top-[72px] lg:right-4 lg:bottom-[76px] lg:left-auto lg:max-h-none lg:w-[284px] lg:rounded-2xl lg:border"
+      aria-label="Layers, search and filter panel"
+      className="popover-enter fixed right-0 bottom-0 left-0 flex max-h-[56dvh] flex-col rounded-t-2xl border-t lg:top-[72px] lg:right-4 lg:bottom-[76px] lg:left-auto lg:max-h-none lg:w-[324px] lg:rounded-2xl lg:border"
       style={{
         zIndex: 'var(--z-popover)',
         backgroundColor: 'var(--color-paper)',
@@ -217,7 +318,7 @@ export function LayersPanel() {
             className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
             style={{ backgroundColor: 'var(--color-pastel-cream)', color: 'var(--color-ink-muted)' }}
           >
-            {frontToBack.length}
+            {hasFilter ? `${visibleLayers.length}/${frontToBack.length}` : frontToBack.length}
           </span>
         </div>
         <button
@@ -231,18 +332,111 @@ export function LayersPanel() {
         </button>
       </div>
 
+      {/* Combined search & type filters */}
+      {frontToBack.length > 0 && (
+        <div className="space-y-2 border-b p-2.5" style={{ borderColor: 'var(--color-border)' }}>
+          <div className="relative">
+            <MagnifyingGlass
+              size={14}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2"
+              style={{ color: 'var(--color-ink-subtle)' }}
+            />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search layers…"
+              aria-label="Search layers"
+              className="w-full rounded-xl py-2 pr-8 pl-8 text-base outline-none lg:py-1.5 lg:text-xs"
+              style={{
+                backgroundColor: 'var(--color-canvas)',
+                border: '1px solid var(--color-border-strong)',
+                color: 'var(--color-ink)',
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search query"
+                className="absolute top-1/2 right-1.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full hover:bg-black/5"
+                style={{ color: 'var(--color-ink-subtle)' }}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-0.5">
+            {TYPE_FILTERS.map((tf) => {
+              const active = filterType === tf.id;
+              return (
+                <button
+                  key={tf.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setFilterType(tf.id)}
+                  className="min-h-[28px] shrink-0 rounded-full px-2.5 text-[11px] font-semibold transition-colors"
+                  style={{
+                    backgroundColor: active ? 'var(--color-ink)' : 'var(--color-canvas)',
+                    color: active ? 'var(--color-on-ink)' : 'var(--color-ink)',
+                    border: '1px solid var(--color-border)',
+                  }}
+                >
+                  {tf.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {hasFilter && (
+            <div className="flex items-center justify-between px-0.5 text-[11px]">
+              <span style={{ color: 'var(--color-ink-muted)' }}>
+                Clear filters to reorder
+              </span>
+              <button
+                type="button"
+                onClick={clearSearchFilters}
+                className="font-semibold underline"
+                style={{ color: 'var(--color-selection)' }}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {frontToBack.length === 0 ? (
         <div className="p-6 text-center text-xs" style={{ color: 'var(--color-ink-subtle)' }}>
           No pieces on this board yet. Add a photo, note, text label, or stamp to manage layers here.
         </div>
+      ) : visibleLayers.length === 0 ? (
+        <div className="p-6 text-center text-xs" style={{ color: 'var(--color-ink-subtle)' }}>
+          No layers match your search or filter.
+        </div>
       ) : (
         <ul ref={listRef} className="modal-scroll m-0 flex-1 list-none space-y-1 p-2">
-          {frontToBack.map((item, idx) => {
+          {visibleLayers.map((item, idx) => {
             const isSelected = selectedIds.includes(item.id);
             const isHidden = Boolean(item.props.hidden);
             const isLocked = Boolean(item.props.locked);
             const displayName = getItemDisplayName(item);
-            const showDropLineBefore = dragId && dragId !== item.id && dropIndex === idx;
+            const isDraggingThis = dragId === item.id;
+            const showDropLineBefore =
+              Boolean(dragId) &&
+              !isDraggingThis &&
+              dropIndex === idx &&
+              dragStartIndex !== null &&
+              dropIndex < dragStartIndex;
+            const showDropLineAfter =
+              Boolean(dragId) &&
+              !isDraggingThis &&
+              dropIndex === idx &&
+              dragStartIndex !== null &&
+              dropIndex > dragStartIndex;
 
             return (
               <li
@@ -253,7 +447,7 @@ export function LayersPanel() {
                 }}
                 data-layer-idx={idx}
                 onKeyDown={(e) => {
-                  if (isReadOnly || !e.altKey) return;
+                  if (isReadOnly || hasFilter || !e.altKey) return;
                   if (e.key === 'ArrowUp' && idx > 0) {
                     e.preventDefault();
                     moveItemToVisualIndex(item.id, idx - 1);
@@ -269,19 +463,22 @@ export function LayersPanel() {
                   opacity: dragId === item.id ? 0.45 : isHidden ? 0.55 : 1,
                   borderTopColor: showDropLineBefore ? 'var(--color-selection)' : undefined,
                   borderTopWidth: showDropLineBefore ? '2px' : undefined,
+                  borderBottomColor: showDropLineAfter ? 'var(--color-selection)' : undefined,
+                  borderBottomWidth: showDropLineAfter ? '2px' : undefined,
                 }}
               >
                 {/* Pointer drag handle */}
                 {!isReadOnly && (
                   <button
                     type="button"
-                    aria-label={`Drag to reorder ${displayName}`}
-                    title="Drag to reorder (or Alt+↑/↓)"
+                    disabled={hasFilter}
+                    aria-label={hasFilter ? 'Clear filters to reorder layers' : `Drag to reorder ${displayName}`}
+                    title={hasFilter ? 'Clear filters to reorder' : 'Drag to reorder (or Alt+↑/↓)'}
                     onPointerDown={(e) => startPointerDrag(item, e)}
-                    className="flex h-8 w-5 shrink-0 items-center justify-center rounded hover:bg-black/5"
+                    className="flex h-8 w-5 shrink-0 items-center justify-center rounded hover:bg-black/5 disabled:opacity-30"
                     style={{
                       color: 'var(--color-ink-subtle)',
-                      cursor: 'grab',
+                      cursor: hasFilter ? 'not-allowed' : 'grab',
                       touchAction: 'none',
                     }}
                   >

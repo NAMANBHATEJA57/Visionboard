@@ -5,7 +5,7 @@ import { UndoStack } from '@/lib/undoStack';
 import { BoardWsClient, type WsConnectionState } from '@/lib/wsClient';
 import { buildSampleItems, SAMPLE_BOARD_TITLE } from '@shared/sampleBoard';
 import { BOARD_TEMPLATES, buildTemplateItems } from '@shared/templates';
-import { computeBoardDiff, normalizeTags } from '@shared/itemMeta';
+import { normalizeTags } from '@shared/itemMeta';
 import type {
   BoardBackground,
   BoardItem,
@@ -29,7 +29,7 @@ import { generateKeyBetween, sortByZIndex } from '@shared/zIndex';
 
 export type SaveStatus = 'saved' | 'saving' | 'offline' | 'error' | 'guest';
 export type ActiveTool = 'select' | 'draw';
-export type ActivePanel = 'none' | 'layers' | 'search' | 'history';
+export type ActivePanel = 'none' | 'layers' | 'history';
 
 export interface DrawSettings {
   strokeColor: string;
@@ -74,6 +74,9 @@ interface BoardStoreState {
   selectedIds: string[];
   editingId: string | null;
   snapGuides: SnapGuides;
+
+  // Transient drop-in animation flags (cleared ~450ms after add)
+  enteringItemIds: Record<string, true>;
 
   // Tooling & modals
   activeTool: ActiveTool;
@@ -248,7 +251,7 @@ let pendingAcks = new Set<string>();
 let toastTimer: number | null = null;
 let highlightTimer: number | null = null;
 let autoSnapshotTimer: number | null = null;
-let guestSnapshots: Array<{ summary: BoardVersionSummary; items: BoardItem[] }> = [];
+const enteringTimers = new Map<string, number>();
 
 function readAutoSnapshotsPref(): boolean {
   try {
@@ -264,41 +267,6 @@ function readGuestTutorialDone(): boolean {
   } catch {
     return false;
   }
-}
-
-function buildGuestSnapshot(
-  title: string,
-  backgroundStyle: BoardBackground,
-  items: BoardItem[],
-  reason: BoardVersionSummary['reason'],
-  label: string,
-): { summary: BoardVersionSummary; items: BoardItem[] } {
-  const cloned = structuredClone(items.filter((i) => !i.deletedAt));
-  const summary: BoardVersionSummary = {
-    id: nanoid(10),
-    boardId: 'guest-board',
-    seq: guestSnapshots.length + 1,
-    label,
-    reason,
-    title,
-    backgroundStyle,
-    itemCount: cloned.length,
-    byteSize: Math.round(JSON.stringify(cloned).length * 0.25),
-    createdByName: 'You (sample)',
-    createdByColor: '#9E5861',
-    createdAt: Date.now(),
-    previewItems: cloned.slice(0, 24).map((i) => ({
-      x: i.x,
-      y: i.y,
-      width: i.width,
-      height: i.height,
-      rotation: i.rotation,
-      type: i.type,
-      fill: i.type === 'image' ? '#D4C7BA' : i.type === 'title_cutout' ? '#2E2A26' : '#F8EBB8',
-    })),
-  };
-  guestSnapshots = [{ summary, items: cloned }, ...guestSnapshots].slice(0, 10);
-  return guestSnapshots[0];
 }
 
 function disconnectWs(): void {
@@ -420,12 +388,14 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         return;
       }
       case 'item_created': {
+        const existed = get().items.some((i) => i.id === msg.item.id);
         set((state) => {
           const others = state.items.filter((i) => i.id !== msg.item.id);
           return {
             items: sortByZIndex([...others, msg.item]),
           };
         });
+        if (!existed) markItemEntering(msg.item.id);
         if (msg.reqId) clearAck(msg.reqId);
         return;
       }
@@ -600,6 +570,31 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     }
   };
 
+  const clearEnteringItems = () => {
+    for (const timer of enteringTimers.values()) window.clearTimeout(timer);
+    enteringTimers.clear();
+  };
+
+  const markItemEntering = (itemId: string) => {
+    const existing = enteringTimers.get(itemId);
+    if (existing !== undefined) window.clearTimeout(existing);
+    set((s) => ({
+      enteringItemIds: s.enteringItemIds[itemId]
+        ? s.enteringItemIds
+        : { ...s.enteringItemIds, [itemId]: true },
+    }));
+    const timer = window.setTimeout(() => {
+      enteringTimers.delete(itemId);
+      set((s) => {
+        if (!s.enteringItemIds[itemId]) return s;
+        const next = { ...s.enteringItemIds };
+        delete next[itemId];
+        return { enteringItemIds: next };
+      });
+    }, 450);
+    enteringTimers.set(itemId, timer);
+  };
+
   const scheduleAutoSnapshot = () => {
     const st = get();
     if (!st.autoSnapshotsEnabled || st.isGuestPreview || !st.boardId || st.myRole === 'viewer') return;
@@ -658,6 +653,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     selectedIds: [],
     editingId: null,
     snapGuides: { x: null, y: null },
+    enteringItemIds: {},
 
     activeTool: 'select',
     drawSettings: { strokeColor: '#6A5488', strokeWidth: 3 },
@@ -778,12 +774,14 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     loadBoard: async (boardId: string) => {
       disconnectWs();
       undoStack.clear();
+      clearEnteringItems();
       set({
         selectedId: null,
         selectedIds: [],
         editingId: null,
         followingClientId: null,
         snapGuides: { x: null, y: null },
+        enteringItemIds: {},
         canUndo: false,
         canRedo: false,
         ephemeralTransforms: {},
@@ -990,6 +988,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     signOut: async () => {
       disconnectWs();
       await api.logout().catch(() => {});
+      clearEnteringItems();
       undoStack.clear();
       window.history.replaceState({}, '', window.location.pathname);
       set({
@@ -1000,6 +999,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         isGuestPreview: true,
         guestDirty: false,
         items: getGuestSampleBoard(),
+        enteringItemIds: {},
         members: [],
         presence: [],
         ephemeralTransforms: {},
@@ -1008,6 +1008,9 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         editingId: null,
         followingClientId: null,
         jumpTarget: null,
+        versions: [],
+        previewVersion: null,
+        activePanel: 'none',
         accountModalOpen: false,
         templateModalOpen: false,
         canUndo: false,
@@ -1064,10 +1067,6 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
       const state = get();
       if (state.myRole === 'viewer' && !state.isGuestPreview) return;
       if (state.isGuestPreview || !state.boardId) {
-        if (state.items.length > 0) {
-          const tplName = BOARD_TEMPLATES.find((t) => t.id === templateId)?.name ?? templateId;
-          buildGuestSnapshot(state.boardTitle, state.backgroundStyle, state.items, 'pre_template', `Before ${tplName}`);
-        }
         const tplMeta = BOARD_TEMPLATES.find((t) => t.id === templateId);
         const nextItems = buildTemplateItems(templateId, 'guest-board', 'guest');
         undoStack.clear();
@@ -1080,7 +1079,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
           templateModalOpen: false,
           canUndo: false,
           canRedo: false,
-          versions: guestSnapshots.map((s) => s.summary),
+          versions: [],
+          previewVersion: null,
           guestDirty: true,
         });
         get().showToast(`Applied ${tplMeta?.name ?? 'layout'}`, 'success');
@@ -1148,8 +1148,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
 
     loadVersions: async () => {
       const state = get();
-      if (state.isGuestPreview || !state.boardId) {
-        set({ versions: guestSnapshots.map((s) => s.summary), versionsLoading: false });
+      if (state.isGuestPreview || !state.boardId || !state.user) {
+        set({ versions: [], versionsLoading: false, previewVersion: null });
         return;
       }
       set({ versionsLoading: true });
@@ -1163,13 +1163,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
     saveSnapshot: async (label) => {
       const state = get();
-      if (state.myRole === 'viewer' && !state.isGuestPreview) return;
-      if (state.isGuestPreview || !state.boardId) {
-        buildGuestSnapshot(state.boardTitle, state.backgroundStyle, state.items, 'manual', label?.trim() || 'Saved snapshot');
-        set({ versions: guestSnapshots.map((s) => s.summary) });
-        get().showToast('Snapshot saved for this session', 'success');
+      if (state.isGuestPreview || !state.boardId || !state.user) {
+        get().openAuthModal('register');
         return;
       }
+      if (state.myRole === 'viewer') return;
       try {
         const res = await api.createVersion(state.boardId, { label, reason: 'manual' });
         if (res.created && res.version) {
@@ -1184,16 +1182,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
     previewVersionById: async (versionId) => {
       const state = get();
-      if (state.isGuestPreview || !state.boardId) {
-        const found = guestSnapshots.find((s) => s.summary.id === versionId);
-        if (!found) return;
-        const diff = computeBoardDiff(
-          { title: state.boardTitle, backgroundStyle: state.backgroundStyle, items: state.items },
-          { title: found.summary.title, backgroundStyle: found.summary.backgroundStyle, items: found.items },
-        );
-        set({ previewVersion: { version: found.summary, items: found.items, diff }, selectedId: null, selectedIds: [], editingId: null });
-        return;
-      }
+      if (state.isGuestPreview || !state.boardId || !state.user) return;
       try {
         const detail = await api.getVersionDetail(state.boardId, versionId);
         set({ previewVersion: detail, selectedId: null, selectedIds: [], editingId: null });
@@ -1204,32 +1193,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     clearPreviewVersion: () => set({ previewVersion: null }),
     restoreVersionById: async (versionId) => {
       const state = get();
-      if (state.myRole === 'viewer' && !state.isGuestPreview) return;
-      if (state.isGuestPreview || !state.boardId) {
-        const found = guestSnapshots.find((s) => s.summary.id === versionId);
-        if (!found) return;
-        buildGuestSnapshot(state.boardTitle, state.backgroundStyle, state.items, 'pre_restore', 'Before restore');
-        const restored = structuredClone(found.items);
-        const timeStr = new Date(found.summary.createdAt).toLocaleString(undefined, {
-          month: 'short',
-          day: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        });
-        buildGuestSnapshot(found.summary.title, found.summary.backgroundStyle, restored, 'restore', `Restored to ${timeStr}`);
-        set({
-          boardTitle: found.summary.title,
-          backgroundStyle: found.summary.backgroundStyle,
-          items: sortByZIndex(restored),
-          versions: guestSnapshots.map((s) => s.summary),
-          previewVersion: null,
-          selectedId: null,
-          selectedIds: [],
-          editingId: null,
-        });
-        get().showToast('Restored version (previous state saved)', 'success');
-        return;
-      }
+      if (state.isGuestPreview || !state.boardId || !state.user) return;
+      if (state.myRole === 'viewer') return;
       try {
         const res = await api.restoreVersion(state.boardId, versionId);
         undoStack.clear();
@@ -1252,15 +1217,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
     },
     deleteVersionById: async (versionId) => {
       const state = get();
-      if (state.myRole === 'viewer' && !state.isGuestPreview) return;
-      if (state.isGuestPreview || !state.boardId) {
-        guestSnapshots = guestSnapshots.filter((s) => s.summary.id !== versionId);
-        set({
-          versions: guestSnapshots.map((s) => s.summary),
-          previewVersion: state.previewVersion?.version.id === versionId ? null : state.previewVersion,
-        });
-        return;
-      }
+      if (state.isGuestPreview || !state.boardId || !state.user) return;
+      if (state.myRole === 'viewer') return;
       try {
         await api.deleteVersion(state.boardId, versionId);
         set((s) => ({
@@ -1494,6 +1452,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => {
         canRedo: undoStack.canRedo(),
         guestDirty: state.isGuestPreview ? true : state.guestDirty,
       });
+      markItemEntering(newItem.id);
 
       if (!state.isGuestPreview && state.boardId) {
         const input: CreateItemInput = {

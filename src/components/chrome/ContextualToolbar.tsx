@@ -10,6 +10,7 @@ import {
   ArrowsCounterClockwise,
   Copy,
   FlipHorizontal,
+  ListBullets,
   LockSimple,
   LockSimpleOpen,
   MagnifyingGlassMinus,
@@ -17,14 +18,13 @@ import {
   PencilSimple,
   Shuffle,
   SlidersHorizontal,
-  Tag,
+  Smiley,
   TextAlignCenter,
   TextAlignLeft,
   TextAlignRight,
   Trash,
   X,
 } from '@phosphor-icons/react';
-import { collectBoardTags, normalizeTag } from '@shared/itemMeta';
 import { randomSeed } from '@shared/prng';
 import type {
   BoardItem,
@@ -40,6 +40,8 @@ import type {
   TextFont,
 } from '@shared/types';
 import { useBoardStore } from '@/store/useBoardStore';
+import { hasBullets, toggleBulletLines, VISION_BOARD_EMOJIS } from '@/lib/textFormat';
+import { Tooltip } from '../ui/Tooltip';
 
 const NOTE_SWATCHES: Array<{ key: NoteColor; hex: string; label: string }> = [
   { key: 'blush', hex: '#F1D2D3', label: 'Dusty blush' },
@@ -50,7 +52,14 @@ const NOTE_SWATCHES: Array<{ key: NoteColor; hex: string; label: string }> = [
   { key: 'mist', hex: '#DAE5EC', label: 'Sky mist' },
 ];
 
-const INK_COLORS = ['#2E2A26', '#9E5861', '#6A5488', '#4D6B52', '#8B7020', '#506D80'];
+const INK_SWATCHES: Array<{ hex: string; label: string }> = [
+  { hex: '#2E2A26', label: 'Charcoal' },
+  { hex: '#9E5861', label: 'Dusty rose' },
+  { hex: '#6A5488', label: 'Lavender ink' },
+  { hex: '#4D6B52', label: 'Sage ink' },
+  { hex: '#8B7020', label: 'Ochre gold' },
+  { hex: '#506D80', label: 'Slate mist' },
+];
 
 const IMAGE_FILTERS: Array<{ id: ImageFilter; label: string }> = [
   { id: 'none', label: 'Original' },
@@ -105,7 +114,6 @@ export function ContextualToolbar() {
   const selectedIds = useBoardStore((s) => s.selectedIds);
   const selectedId = useBoardStore((s) => s.selectedId);
   const editingId = useBoardStore((s) => s.editingId);
-  const allItems = useBoardStore((s) => s.items);
   const item = useBoardStore((s) => s.items.find((i) => i.id === s.selectedId) ?? null);
   const commitItemUpdate = useBoardStore((s) => s.commitItemUpdate);
   const setItemMeta = useBoardStore((s) => s.setItemMeta);
@@ -118,28 +126,26 @@ export function ContextualToolbar() {
   const setEditingId = useBoardStore((s) => s.setEditingId);
 
   const [styleOpen, setStyleOpen] = useState(false);
-  const [tagsOpen, setTagsOpen] = useState(false);
-  const [tagDraft, setTagDraft] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setStyleOpen(false);
-    setTagsOpen(false);
-    setTagDraft('');
+    setEmojiOpen(false);
   }, [selectedId, selectedIds.length]);
 
   useEffect(() => {
-    if (!styleOpen && !tagsOpen) return;
+    if (!styleOpen && !emojiOpen) return;
     const onDown = (e: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setStyleOpen(false);
-        setTagsOpen(false);
+        setEmojiOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setStyleOpen(false);
-        setTagsOpen(false);
+        setEmojiOpen(false);
       }
     };
     window.addEventListener('pointerdown', onDown);
@@ -148,7 +154,7 @@ export function ContextualToolbar() {
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [styleOpen, tagsOpen]);
+  }, [styleOpen, emojiOpen]);
 
   if (myRole === 'viewer' && !isGuestPreview) return null;
 
@@ -175,67 +181,73 @@ export function ContextualToolbar() {
             {selectedIds.length} selected
           </span>
           <Divider />
-          <button
-            type="button"
-            onClick={() => alignSelected('left')}
-            aria-label="Align left edges"
-            title="Align left"
-            className={btnBase}
-            style={{ color: 'var(--color-ink)' }}
-          >
-            <AlignLeft size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => alignSelected('centerX')}
-            aria-label="Align horizontal centers"
-            title="Center horizontally"
-            className={btnBase}
-            style={{ color: 'var(--color-ink)' }}
-          >
-            <AlignCenterHorizontal size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => alignSelected('top')}
-            aria-label="Align top edges"
-            title="Align top"
-            className={btnBase}
-            style={{ color: 'var(--color-ink)' }}
-          >
-            <AlignTop size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => alignSelected('centerY')}
-            aria-label="Align vertical centers"
-            title="Center vertically"
-            className={btnBase}
-            style={{ color: 'var(--color-ink)' }}
-          >
-            <AlignCenterVertical size={16} aria-hidden="true" />
-          </button>
+          <Tooltip label="Align left edges">
+            <button
+              type="button"
+              onClick={() => alignSelected('left')}
+              aria-label="Align left edges"
+              className={btnBase}
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <AlignLeft size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Center horizontally">
+            <button
+              type="button"
+              onClick={() => alignSelected('centerX')}
+              aria-label="Align horizontal centers"
+              className={btnBase}
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <AlignCenterHorizontal size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Align top edges">
+            <button
+              type="button"
+              onClick={() => alignSelected('top')}
+              aria-label="Align top edges"
+              className={btnBase}
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <AlignTop size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Center vertically">
+            <button
+              type="button"
+              onClick={() => alignSelected('centerY')}
+              aria-label="Align vertical centers"
+              className={btnBase}
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <AlignCenterVertical size={16} aria-hidden="true" />
+            </button>
+          </Tooltip>
           <Divider />
-          <button
-            type="button"
-            onClick={duplicateSelected}
-            aria-label="Duplicate selected pieces"
-            title="Duplicate selected"
-            className={btnBase}
-            style={{ color: 'var(--color-ink)' }}
-          >
-            <Copy size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={deleteSelected}
-            aria-label="Delete selected pieces"
-            title="Delete selected"
-            className={btnBase}
-            style={{ color: 'var(--color-error)' }}
-          >
-            <Trash size={15} aria-hidden="true" />
-          </button>
+          <Tooltip label="Duplicate selected" shortcut="Ctrl/Cmd+D">
+            <button
+              type="button"
+              onClick={duplicateSelected}
+              aria-label="Duplicate selected pieces"
+              className={btnBase}
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <Copy size={15} aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Delete selected" shortcut="Del">
+            <button
+              type="button"
+              onClick={deleteSelected}
+              aria-label="Delete selected pieces"
+              className={btnBase}
+              style={{ color: 'var(--color-error)' }}
+            >
+              <Trash size={15} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       </div>
     );
@@ -244,19 +256,6 @@ export function ContextualToolbar() {
   if (!selectedId || !item || editingId === item.id) return null;
 
   const isLocked = Boolean(item.props.locked);
-  const itemTags = item.props.tags ?? [];
-  const boardTags = collectBoardTags(allItems);
-
-  const addTag = (raw: string) => {
-    const clean = normalizeTag(raw);
-    if (!clean || itemTags.includes(clean) || itemTags.length >= 10) return;
-    setItemMeta(item.id, { tags: [...itemTags, clean] });
-    setTagDraft('');
-  };
-
-  const removeTag = (tag: string) => {
-    setItemMeta(item.id, { tags: itemTags.filter((t) => t !== tag) });
-  };
 
   if (isLocked) {
     return (
@@ -278,15 +277,17 @@ export function ContextualToolbar() {
             Locked
           </span>
           <Divider />
-          <button
-            type="button"
-            onClick={() => setItemMeta(item.id, { locked: false })}
-            className={btnBase}
-            style={{ color: 'var(--color-ink)' }}
-          >
-            <LockSimpleOpen size={15} aria-hidden="true" />
-            Unlock
-          </button>
+          <Tooltip label="Unlock to edit or move">
+            <button
+              type="button"
+              onClick={() => setItemMeta(item.id, { locked: false })}
+              className={btnBase}
+              style={{ color: 'var(--color-ink)' }}
+            >
+              <LockSimpleOpen size={15} aria-hidden="true" />
+              Unlock
+            </button>
+          </Tooltip>
         </div>
       </div>
     );
@@ -340,6 +341,51 @@ export function ContextualToolbar() {
     return <TextAlignLeft size={16} aria-hidden="true" />;
   };
 
+  const toggleBullets = () => {
+    if (item.type !== 'note' && item.type !== 'text') return;
+    const latest = useBoardStore.getState().items.find((i) => i.id === item.id);
+    if (!latest || (latest.type !== 'note' && latest.type !== 'text')) return;
+    const currentText = latest.props.text;
+    const enabling = !hasBullets(currentText);
+    const nextText = toggleBulletLines(currentText);
+    const prevProps: Record<string, unknown> = { text: currentText };
+    const nextProps: Record<string, unknown> = { text: nextText };
+    if (enabling && latest.props.align !== 'left') {
+      prevProps.align = latest.props.align;
+      nextProps.align = 'left';
+    }
+    const bumpHeight = enabling && latest.type === 'text' && latest.height < 96;
+    commitItemUpdate(
+      item.id,
+      { ...(bumpHeight ? { height: latest.height } : {}), props: prevProps },
+      { ...(bumpHeight ? { height: 96 } : {}), props: nextProps },
+      true,
+    );
+    if (enabling && currentText.trim().length === 0) {
+      setEditingId(item.id);
+    }
+  };
+
+  const insertEmoji = (emoji: string) => {
+    const latest = useBoardStore.getState().items.find((i) => i.id === item.id);
+    if (!latest) return;
+    if (latest.type === 'note' || latest.type === 'text') {
+      const prev = latest.props.text;
+      const limit = latest.type === 'note' ? 2000 : 1000;
+      if (prev.length + emoji.length > limit) return;
+      patchProps({ text: prev + emoji }, { text: prev });
+    } else if (latest.type === 'image' && latest.props.frameStyle === 'polaroid') {
+      const prev = latest.props.caption;
+      if (prev.length + emoji.length > 120) return;
+      patchProps({ caption: prev + emoji }, { caption: prev });
+    }
+  };
+
+  const canInsertEmoji =
+    item.type === 'note' ||
+    item.type === 'text' ||
+    (item.type === 'image' && item.props.frameStyle === 'polaroid');
+
   const hasStylePopover = item.type === 'image' || item.type === 'note' || item.type === 'text';
 
   return (
@@ -349,97 +395,46 @@ export function ContextualToolbar() {
       className="above-mobile-dock lg-safe-right lg-safe-bottom fixed left-1/2 max-w-[calc(100vw-24px)] -translate-x-1/2 lg:bottom-4 lg:left-auto lg:right-4 lg:max-w-[calc(100vw-380px)] lg:translate-x-0"
       style={{ zIndex: 'var(--z-context-bar)' }}
     >
-      {/* Floating Tags popover rendered outside horizontal scroll track */}
-      {tagsOpen && (
+      {/* Floating Emoji picker popover */}
+      {emojiOpen && canInsertEmoji && (
         <div
           role="dialog"
-          aria-label="Edit item tags"
-          className="popover-enter modal-scroll mx-auto mb-2 max-h-[50dvh] w-[268px] max-w-[calc(100vw-28px)] space-y-2.5 rounded-2xl p-3 lg:mr-0 lg:ml-auto"
+          aria-label="Insert emoji"
+          className="popover-enter mx-auto mb-2 w-[276px] max-w-[calc(100vw-28px)] rounded-2xl p-2.5 lg:mr-0 lg:ml-auto"
           style={{
             backgroundColor: 'var(--color-paper)',
             border: '1px solid var(--color-border)',
             boxShadow: 'var(--shadow-modal)',
           }}
         >
-          <SectionLabel>Tags ({itemTags.length}/10)</SectionLabel>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              addTag(tagDraft);
-            }}
-            className="flex gap-1.5"
-          >
-            <input
-              type="text"
-              autoFocus
-              value={tagDraft}
-              maxLength={24}
-              onChange={(e) => setTagDraft(e.target.value)}
-              placeholder="e.g. travel, career"
-              aria-label="Add a tag"
-              className="min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-sm outline-none"
-              style={{
-                backgroundColor: 'var(--color-canvas)',
-                border: '1px solid var(--color-border-strong)',
-                color: 'var(--color-ink)',
-              }}
-            />
-            <button
-              type="submit"
-              className="min-h-[34px] shrink-0 rounded-lg px-2.5 text-xs font-semibold text-white"
-              style={{ backgroundColor: 'var(--color-ink)' }}
-            >
-              Add
-            </button>
-          </form>
-
-          {itemTags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {itemTags.map((t) => (
-                <span
-                  key={t}
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold"
-                  style={{ backgroundColor: 'var(--color-pastel-lavender)', color: 'var(--color-ink)' }}
-                >
-                  #{t}
-                  <button
-                    type="button"
-                    aria-label={`Remove tag ${t}`}
-                    onClick={() => removeTag(t)}
-                    className="flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10"
-                  >
-                    <X size={10} weight="bold" aria-hidden="true" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-
-          {boardTags.some((b) => !itemTags.includes(b.tag)) && (
-            <div className="border-t pt-2" style={{ borderColor: 'var(--color-border)' }}>
-              <SectionLabel>Existing on board</SectionLabel>
-              <div className="flex flex-wrap gap-1">
-                {boardTags
-                  .filter((b) => !itemTags.includes(b.tag))
-                  .slice(0, 8)
-                  .map((b) => (
-                    <button
-                      key={b.tag}
-                      type="button"
-                      onClick={() => addTag(b.tag)}
-                      className="rounded-full px-2 py-0.5 text-[10px] font-semibold hover:bg-black/5"
-                      style={{
-                        backgroundColor: 'var(--color-canvas)',
-                        border: '1px solid var(--color-border)',
-                        color: 'var(--color-ink-muted)',
-                      }}
-                    >
-                      + {b.tag}
-                    </button>
-                  ))}
-              </div>
-            </div>
-          )}
+          <div className="mb-1.5 flex items-center justify-between px-1">
+            <SectionLabel>Add emoji</SectionLabel>
+            <Tooltip label="Close emoji picker">
+              <button
+                type="button"
+                onClick={() => setEmojiOpen(false)}
+                aria-label="Close emoji picker"
+                className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-black/5"
+                style={{ color: 'var(--color-ink-muted)' }}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
+          <div className="grid grid-cols-8 gap-1">
+            {VISION_BOARD_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => insertEmoji(emoji)}
+                aria-label={`Insert ${emoji}`}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-base transition-colors hover:bg-black/5 active:bg-black/10"
+                style={{ fontFamily: 'var(--font-ui)' }}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -528,25 +523,26 @@ export function ContextualToolbar() {
                       {POLAROID_TINTS.map((t) => {
                         const active = (item.props.polaroidTint ?? 'white') === t.id;
                         return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            aria-label={t.label}
-                            aria-pressed={active}
-                            onClick={() =>
-                              patchProps(
-                                { polaroidTint: t.id },
-                                { polaroidTint: item.props.polaroidTint ?? 'white' },
-                              )
-                            }
-                            className="h-6 w-6 rounded-full"
-                            style={{
-                              backgroundColor: t.hex,
-                              border: active
-                                ? '2px solid var(--color-ink)'
-                                : '1px solid rgba(46,42,38,0.25)',
-                            }}
-                          />
+                          <Tooltip key={t.id} label={t.label}>
+                            <button
+                              type="button"
+                              aria-label={t.label}
+                              aria-pressed={active}
+                              onClick={() =>
+                                patchProps(
+                                  { polaroidTint: t.id },
+                                  { polaroidTint: item.props.polaroidTint ?? 'white' },
+                                )
+                              }
+                              className="h-6 w-6 rounded-full"
+                              style={{
+                                backgroundColor: t.hex,
+                                border: active
+                                  ? '2px solid var(--color-ink)'
+                                  : '1px solid rgba(46,42,38,0.25)',
+                              }}
+                            />
+                          </Tooltip>
                         );
                       })}
                     </div>
@@ -605,31 +601,35 @@ export function ContextualToolbar() {
                 <div>
                   <SectionLabel>Size</SectionLabel>
                   <div className="flex items-center gap-1">
-                    <ChipButton
-                      active={false}
-                      onClick={() =>
-                        patchProps(
-                          { fontSize: Math.max(14, item.props.fontSize - 2) },
-                          { fontSize: item.props.fontSize },
-                        )
-                      }
-                    >
-                      −
-                    </ChipButton>
+                    <Tooltip label="Smaller text">
+                      <ChipButton
+                        active={false}
+                        onClick={() =>
+                          patchProps(
+                            { fontSize: Math.max(14, item.props.fontSize - 2) },
+                            { fontSize: item.props.fontSize },
+                          )
+                        }
+                      >
+                        −
+                      </ChipButton>
+                    </Tooltip>
                     <span className="w-7 text-center text-xs font-semibold tabular-nums" style={{ color: 'var(--color-ink)' }}>
                       {item.props.fontSize}
                     </span>
-                    <ChipButton
-                      active={false}
-                      onClick={() =>
-                        patchProps(
-                          { fontSize: Math.min(48, item.props.fontSize + 2) },
-                          { fontSize: item.props.fontSize },
-                        )
-                      }
-                    >
-                      +
-                    </ChipButton>
+                    <Tooltip label="Larger text">
+                      <ChipButton
+                        active={false}
+                        onClick={() =>
+                          patchProps(
+                            { fontSize: Math.min(48, item.props.fontSize + 2) },
+                            { fontSize: item.props.fontSize },
+                          )
+                        }
+                      >
+                        +
+                      </ChipButton>
+                    </Tooltip>
                   </div>
                 </div>
               </div>
@@ -637,28 +637,29 @@ export function ContextualToolbar() {
               <div>
                 <SectionLabel>Ink color</SectionLabel>
                 <div className="flex items-center gap-1.5">
-                  {INK_COLORS.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      aria-label={`Ink color ${hex}`}
-                      aria-pressed={(item.props.inkColor ?? '#2E2A26') === hex}
-                      onClick={() =>
-                        patchProps(
-                          { inkColor: hex },
-                          { inkColor: item.props.inkColor ?? '#2E2A26' },
-                        )
-                      }
-                      className="h-6 w-6 rounded-full"
-                      style={{
-                        backgroundColor: hex,
-                        outline:
-                          (item.props.inkColor ?? '#2E2A26') === hex
-                            ? '2px solid var(--color-selection)'
-                            : 'none',
-                        outlineOffset: '1.5px',
-                      }}
-                    />
+                  {INK_SWATCHES.map((sw) => (
+                    <Tooltip key={sw.hex} label={sw.label}>
+                      <button
+                        type="button"
+                        aria-label={`Ink color ${sw.label}`}
+                        aria-pressed={(item.props.inkColor ?? '#2E2A26') === sw.hex}
+                        onClick={() =>
+                          patchProps(
+                            { inkColor: sw.hex },
+                            { inkColor: item.props.inkColor ?? '#2E2A26' },
+                          )
+                        }
+                        className="h-6 w-6 rounded-full"
+                        style={{
+                          backgroundColor: sw.hex,
+                          outline:
+                            (item.props.inkColor ?? '#2E2A26') === sw.hex
+                              ? '2px solid var(--color-selection)'
+                              : 'none',
+                          outlineOffset: '1.5px',
+                        }}
+                      />
+                    </Tooltip>
                   ))}
                 </div>
               </div>
@@ -698,31 +699,35 @@ export function ContextualToolbar() {
                 <div>
                   <SectionLabel>Size</SectionLabel>
                   <div className="flex items-center gap-1">
-                    <ChipButton
-                      active={false}
-                      onClick={() =>
-                        patchProps(
-                          { fontSize: Math.max(12, item.props.fontSize - 2) },
-                          { fontSize: item.props.fontSize },
-                        )
-                      }
-                    >
-                      −
-                    </ChipButton>
+                    <Tooltip label="Smaller text">
+                      <ChipButton
+                        active={false}
+                        onClick={() =>
+                          patchProps(
+                            { fontSize: Math.max(12, item.props.fontSize - 2) },
+                            { fontSize: item.props.fontSize },
+                          )
+                        }
+                      >
+                        −
+                      </ChipButton>
+                    </Tooltip>
                     <span className="w-7 text-center text-xs font-semibold tabular-nums" style={{ color: 'var(--color-ink)' }}>
                       {item.props.fontSize}
                     </span>
-                    <ChipButton
-                      active={false}
-                      onClick={() =>
-                        patchProps(
-                          { fontSize: Math.min(72, item.props.fontSize + 2) },
-                          { fontSize: item.props.fontSize },
-                        )
-                      }
-                    >
-                      +
-                    </ChipButton>
+                    <Tooltip label="Larger text">
+                      <ChipButton
+                        active={false}
+                        onClick={() =>
+                          patchProps(
+                            { fontSize: Math.min(72, item.props.fontSize + 2) },
+                            { fontSize: item.props.fontSize },
+                          )
+                        }
+                      >
+                        +
+                      </ChipButton>
+                    </Tooltip>
                   </div>
                 </div>
               </div>
@@ -730,21 +735,22 @@ export function ContextualToolbar() {
               <div>
                 <SectionLabel>Text color</SectionLabel>
                 <div className="flex items-center gap-1.5">
-                  {INK_COLORS.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      aria-label={`Text color ${hex}`}
-                      aria-pressed={item.props.color === hex}
-                      onClick={() => patchProps({ color: hex }, { color: item.props.color })}
-                      className="h-6 w-6 rounded-full"
-                      style={{
-                        backgroundColor: hex,
-                        outline:
-                          item.props.color === hex ? '2px solid var(--color-selection)' : 'none',
-                        outlineOffset: '1.5px',
-                      }}
-                    />
+                  {INK_SWATCHES.map((sw) => (
+                    <Tooltip key={sw.hex} label={sw.label}>
+                      <button
+                        type="button"
+                        aria-label={`Text color ${sw.label}`}
+                        aria-pressed={item.props.color === sw.hex}
+                        onClick={() => patchProps({ color: sw.hex }, { color: item.props.color })}
+                        className="h-6 w-6 rounded-full"
+                        style={{
+                          backgroundColor: sw.hex,
+                          outline:
+                            item.props.color === sw.hex ? '2px solid var(--color-selection)' : 'none',
+                          outlineOffset: '1.5px',
+                        }}
+                      />
+                    </Tooltip>
                   ))}
                 </div>
               </div>
@@ -752,38 +758,41 @@ export function ContextualToolbar() {
               <div>
                 <SectionLabel>Highlight wash</SectionLabel>
                 <div className="flex items-center gap-1.5">
-                  <ChipButton
-                    active={(item.props.highlightBg ?? 'none') === 'none'}
-                    onClick={() =>
-                      patchProps(
-                        { highlightBg: 'none' },
-                        { highlightBg: item.props.highlightBg ?? 'none' },
-                      )
-                    }
-                  >
-                    None
-                  </ChipButton>
-                  {NOTE_SWATCHES.map((sw) => (
-                    <button
-                      key={sw.key}
-                      type="button"
-                      aria-label={`Highlight ${sw.label}`}
-                      aria-pressed={item.props.highlightBg === sw.key}
+                  <Tooltip label="No highlight">
+                    <ChipButton
+                      active={(item.props.highlightBg ?? 'none') === 'none'}
                       onClick={() =>
                         patchProps(
-                          { highlightBg: sw.key },
+                          { highlightBg: 'none' },
                           { highlightBg: item.props.highlightBg ?? 'none' },
                         )
                       }
-                      className="h-6 w-6 rounded-full"
-                      style={{
-                        backgroundColor: sw.hex,
-                        border:
-                          item.props.highlightBg === sw.key
-                            ? '2px solid var(--color-ink)'
-                            : '1px solid rgba(46,42,38,0.22)',
-                      }}
-                    />
+                    >
+                      None
+                    </ChipButton>
+                  </Tooltip>
+                  {NOTE_SWATCHES.map((sw) => (
+                    <Tooltip key={sw.key} label={sw.label}>
+                      <button
+                        type="button"
+                        aria-label={`Highlight ${sw.label}`}
+                        aria-pressed={item.props.highlightBg === sw.key}
+                        onClick={() =>
+                          patchProps(
+                            { highlightBg: sw.key },
+                            { highlightBg: item.props.highlightBg ?? 'none' },
+                          )
+                        }
+                        className="h-6 w-6 rounded-full"
+                        style={{
+                          backgroundColor: sw.hex,
+                          border:
+                            item.props.highlightBg === sw.key
+                              ? '2px solid var(--color-ink)'
+                              : '1px solid rgba(46,42,38,0.22)',
+                        }}
+                      />
+                    </Tooltip>
                   ))}
                 </div>
               </div>
@@ -800,85 +809,121 @@ export function ContextualToolbar() {
         {/* Image frame style switcher */}
         {item.type === 'image' && (
           <>
-            {(['poster', 'print', 'polaroid', 'sticker'] as ImageFrameStyle[]).map((style) => (
+            {(['poster', 'print', 'polaroid', 'sticker'] as ImageFrameStyle[]).map((style) => {
+              const tipByFrame: Record<ImageFrameStyle, string> = {
+                poster: 'Borderless poster',
+                print: 'Loose print frame',
+                polaroid: 'Polaroid with caption',
+                sticker: 'Die-cut sticker',
+              };
+              return (
+                <Tooltip key={style} label={tipByFrame[style]}>
+                  <button
+                    type="button"
+                    aria-pressed={item.props.frameStyle === style}
+                    onClick={() => {
+                      const prevFrame = item.props.frameStyle;
+                      const heightDelta =
+                        style === 'polaroid' && prevFrame !== 'polaroid'
+                          ? 36
+                          : prevFrame === 'polaroid' && style !== 'polaroid'
+                            ? -36
+                            : 0;
+                      const extraPatch =
+                        style === 'sticker'
+                          ? {
+                              stickerShape: item.props.stickerShape ?? 'auto',
+                              stickerBorder: item.props.stickerBorder ?? 'medium',
+                              tape: 'none' as TapeStyle,
+                            }
+                          : {};
+                      commitItemUpdate(
+                        item.id,
+                        {
+                          height: item.height,
+                          props: {
+                            frameStyle: prevFrame,
+                            ...(style === 'sticker' ? { tape: item.props.tape } : {}),
+                          },
+                        },
+                        {
+                          height: Math.max(80, item.height + heightDelta),
+                          props: { frameStyle: style, ...extraPatch },
+                        },
+                        true,
+                      );
+                    }}
+                    className={btnBase}
+                    style={{
+                      backgroundColor:
+                        item.props.frameStyle === style ? 'var(--color-ink)' : 'transparent',
+                      color:
+                        item.props.frameStyle === style ? 'var(--color-on-ink)' : 'var(--color-ink)',
+                    }}
+                  >
+                    {style === 'poster'
+                      ? 'Poster'
+                      : style === 'print'
+                        ? 'Print'
+                        : style === 'polaroid'
+                          ? 'Polaroid'
+                          : 'Sticker'}
+                  </button>
+                </Tooltip>
+              );
+            })}
+            {item.props.frameStyle === 'polaroid' && (
+              <>
+                <Tooltip label="Edit caption">
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(item.id)}
+                    className={btnBase}
+                    aria-label="Edit caption"
+                    style={{ color: 'var(--color-ink)' }}
+                  >
+                    <PencilSimple size={15} aria-hidden="true" />
+                    Caption
+                  </button>
+                </Tooltip>
+                <Tooltip label="Add emoji to caption">
+                  <button
+                    type="button"
+                    aria-expanded={emojiOpen}
+                    aria-label="Add emoji to caption"
+                    onClick={() => {
+                      setEmojiOpen((o) => !o);
+                      setStyleOpen(false);
+                    }}
+                    className={btnBase}
+                    style={{
+                      backgroundColor: emojiOpen ? 'var(--color-pastel-butter)' : 'transparent',
+                      color: 'var(--color-ink)',
+                    }}
+                  >
+                    <Smiley size={16} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </>
+            )}
+            <Tooltip label="Film look, cutout, tint & fastener">
               <button
-                key={style}
                 type="button"
-                aria-pressed={item.props.frameStyle === style}
+                aria-expanded={styleOpen}
                 onClick={() => {
-                  const prevFrame = item.props.frameStyle;
-                  const heightDelta =
-                    style === 'polaroid' && prevFrame !== 'polaroid'
-                      ? 36
-                      : prevFrame === 'polaroid' && style !== 'polaroid'
-                        ? -36
-                        : 0;
-                  const extraPatch =
-                    style === 'sticker'
-                      ? {
-                          stickerShape: item.props.stickerShape ?? 'auto',
-                          stickerBorder: item.props.stickerBorder ?? 'medium',
-                          tape: 'none' as TapeStyle,
-                        }
-                      : {};
-                  commitItemUpdate(
-                    item.id,
-                    {
-                      height: item.height,
-                      props: {
-                        frameStyle: prevFrame,
-                        ...(style === 'sticker' ? { tape: item.props.tape } : {}),
-                      },
-                    },
-                    {
-                      height: Math.max(80, item.height + heightDelta),
-                      props: { frameStyle: style, ...extraPatch },
-                    },
-                    true,
-                  );
+                  setStyleOpen((o) => !o);
+                  setEmojiOpen(false);
                 }}
                 className={btnBase}
                 style={{
-                  backgroundColor:
-                    item.props.frameStyle === style ? 'var(--color-ink)' : 'transparent',
-                  color:
-                    item.props.frameStyle === style ? 'var(--color-on-ink)' : 'var(--color-ink)',
+                  backgroundColor: styleOpen ? 'var(--color-pastel-cream)' : 'transparent',
+                  color: 'var(--color-ink)',
                 }}
               >
-                {style === 'poster'
-                  ? 'Poster'
-                  : style === 'print'
-                    ? 'Print'
-                    : style === 'polaroid'
-                      ? 'Polaroid'
-                      : 'Sticker'}
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                Style
               </button>
-            ))}
-            {item.props.frameStyle === 'polaroid' && (
-              <button
-                type="button"
-                onClick={() => setEditingId(item.id)}
-                className={btnBase}
-                aria-label="Edit caption"
-                style={{ color: 'var(--color-ink)' }}
-              >
-                <PencilSimple size={15} aria-hidden="true" />
-                Caption
-              </button>
-            )}
-            <button
-              type="button"
-              aria-expanded={styleOpen}
-              onClick={() => setStyleOpen((o) => !o)}
-              className={btnBase}
-              style={{
-                backgroundColor: styleOpen ? 'var(--color-pastel-cream)' : 'transparent',
-                color: 'var(--color-ink)',
-              }}
-            >
-              <SlidersHorizontal size={15} aria-hidden="true" />
-              Style
-            </button>
+            </Tooltip>
             <Divider />
           </>
         )}
@@ -888,79 +933,123 @@ export function ContextualToolbar() {
           <>
             <div className="flex shrink-0 items-center gap-1 px-1">
               {NOTE_SWATCHES.map((sw) => (
-                <button
-                  key={sw.key}
-                  type="button"
-                  aria-label={`Set note color to ${sw.label}`}
-                  aria-pressed={item.props.color === sw.key}
-                  onClick={() => patchProps({ color: sw.key }, { color: item.props.color })}
-                  className="h-6 w-6 rounded-full transition-transform hover:scale-110"
-                  style={{
-                    backgroundColor: sw.hex,
-                    border:
-                      item.props.color === sw.key
-                        ? '2px solid var(--color-ink)'
-                        : '1px solid rgba(46,42,38,0.2)',
-                  }}
-                />
+                <Tooltip key={sw.key} label={sw.label}>
+                  <button
+                    type="button"
+                    aria-label={`Set note color to ${sw.label}`}
+                    aria-pressed={item.props.color === sw.key}
+                    onClick={() => patchProps({ color: sw.key }, { color: item.props.color })}
+                    className="h-6 w-6 rounded-full transition-transform hover:scale-110"
+                    style={{
+                      backgroundColor: sw.hex,
+                      border:
+                        item.props.color === sw.key
+                          ? '2px solid var(--color-ink)'
+                          : '1px solid rgba(46,42,38,0.2)',
+                    }}
+                  />
+                </Tooltip>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={cycleAlign}
-              className={btnBase}
-              title={`Text alignment: ${item.props.align}`}
-              aria-label={`Text alignment: ${item.props.align}. Click to change.`}
-              style={{ color: 'var(--color-ink)' }}
-            >
-              {alignIcon(item.props.align)}
-            </button>
-            <button
-              type="button"
-              onClick={cycleTearStyle}
-              className={btnBase}
-              title={`Paper edge: ${item.props.tearStyle}`}
-              aria-label={`Paper edge: ${item.props.tearStyle}. Click to change.`}
-              style={{ color: 'var(--color-ink)' }}
-            >
-              Edge: {item.props.tearStyle}
-            </button>
-            {item.props.tearStyle !== 'clean' && (
+            <Tooltip label={`Align: ${item.props.align} (click to cycle)`}>
               <button
                 type="button"
-                onClick={() =>
-                  patchProps({ tearSeed: randomSeed() }, { tearSeed: item.props.tearSeed })
-                }
+                onClick={cycleAlign}
                 className={btnBase}
-                title="Shuffle torn contour"
-                aria-label="Shuffle torn paper contour"
+                aria-label={`Text alignment: ${item.props.align}. Click to change.`}
                 style={{ color: 'var(--color-ink)' }}
               >
-                <Shuffle size={15} aria-hidden="true" />
+                {alignIcon(item.props.align)}
               </button>
+            </Tooltip>
+            <Tooltip label="Bullet points" shortcut="Shift+Enter">
+              <button
+                type="button"
+                aria-pressed={hasBullets(item.props.text)}
+                onClick={toggleBullets}
+                className={btnBase}
+                aria-label="Toggle bullet points"
+                style={{
+                  backgroundColor: hasBullets(item.props.text) ? 'var(--color-ink)' : 'transparent',
+                  color: hasBullets(item.props.text) ? 'var(--color-on-ink)' : 'var(--color-ink)',
+                }}
+              >
+                <ListBullets size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Add emoji">
+              <button
+                type="button"
+                aria-expanded={emojiOpen}
+                aria-label="Add emoji to note"
+                onClick={() => {
+                  setEmojiOpen((o) => !o);
+                  setStyleOpen(false);
+                }}
+                className={btnBase}
+                style={{
+                  backgroundColor: emojiOpen ? 'var(--color-pastel-butter)' : 'transparent',
+                  color: 'var(--color-ink)',
+                }}
+              >
+                <Smiley size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label={`Paper edge: ${item.props.tearStyle} (click to cycle)`}>
+              <button
+                type="button"
+                onClick={cycleTearStyle}
+                className={btnBase}
+                aria-label={`Paper edge: ${item.props.tearStyle}. Click to change.`}
+                style={{ color: 'var(--color-ink)' }}
+              >
+                Edge: {item.props.tearStyle}
+              </button>
+            </Tooltip>
+            {item.props.tearStyle !== 'clean' && (
+              <Tooltip label="Shuffle torn edge">
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchProps({ tearSeed: randomSeed() }, { tearSeed: item.props.tearSeed })
+                  }
+                  className={btnBase}
+                  aria-label="Shuffle torn paper contour"
+                  style={{ color: 'var(--color-ink)' }}
+                >
+                  <Shuffle size={15} aria-hidden="true" />
+                </button>
+              </Tooltip>
             )}
-            <button
-              type="button"
-              aria-expanded={styleOpen}
-              onClick={() => setStyleOpen((o) => !o)}
-              className={btnBase}
-              style={{
-                backgroundColor: styleOpen ? 'var(--color-pastel-cream)' : 'transparent',
-                color: 'var(--color-ink)',
-              }}
-            >
-              <SlidersHorizontal size={15} aria-hidden="true" />
-              Style
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditingId(item.id)}
-              className={btnBase}
-              aria-label="Edit note text"
-              style={{ color: 'var(--color-ink)' }}
-            >
-              <PencilSimple size={15} aria-hidden="true" />
-            </button>
+            <Tooltip label="Font, size, ink & fastener">
+              <button
+                type="button"
+                aria-expanded={styleOpen}
+                onClick={() => {
+                  setStyleOpen((o) => !o);
+                  setEmojiOpen(false);
+                }}
+                className={btnBase}
+                style={{
+                  backgroundColor: styleOpen ? 'var(--color-pastel-cream)' : 'transparent',
+                  color: 'var(--color-ink)',
+                }}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                Style
+              </button>
+            </Tooltip>
+            <Tooltip label="Edit note text">
+              <button
+                type="button"
+                onClick={() => setEditingId(item.id)}
+                className={btnBase}
+                aria-label="Edit note text"
+                style={{ color: 'var(--color-ink)' }}
+              >
+                <PencilSimple size={15} aria-hidden="true" />
+              </button>
+            </Tooltip>
             <Divider />
           </>
         )}
@@ -969,52 +1058,97 @@ export function ContextualToolbar() {
         {item.type === 'text' && (
           <>
             {(['sans', 'hand', 'serif'] as TextFont[]).map((f) => (
-              <button
+              <Tooltip
                 key={f}
+                label={f === 'sans' ? 'Sans font' : f === 'hand' ? 'Handwritten font' : 'Serif font'}
+              >
+                <button
+                  type="button"
+                  aria-pressed={item.props.font === f}
+                  onClick={() => patchProps({ font: f }, { font: item.props.font })}
+                  className={btnBase}
+                  style={{
+                    backgroundColor: item.props.font === f ? 'var(--color-ink)' : 'transparent',
+                    color: item.props.font === f ? 'var(--color-on-ink)' : 'var(--color-ink)',
+                  }}
+                >
+                  {f === 'sans' ? 'Sans' : f === 'hand' ? 'Hand' : 'Serif'}
+                </button>
+              </Tooltip>
+            ))}
+            <Tooltip label={`Align: ${item.props.align} (click to cycle)`}>
+              <button
                 type="button"
-                aria-pressed={item.props.font === f}
-                onClick={() => patchProps({ font: f }, { font: item.props.font })}
+                onClick={cycleAlign}
                 className={btnBase}
+                aria-label={`Text alignment: ${item.props.align}. Click to change.`}
+                style={{ color: 'var(--color-ink)' }}
+              >
+                {alignIcon(item.props.align)}
+              </button>
+            </Tooltip>
+            <Tooltip label="Bullet points" shortcut="Shift+Enter">
+              <button
+                type="button"
+                aria-pressed={hasBullets(item.props.text)}
+                onClick={toggleBullets}
+                className={btnBase}
+                aria-label="Toggle bullet points"
                 style={{
-                  backgroundColor: item.props.font === f ? 'var(--color-ink)' : 'transparent',
-                  color: item.props.font === f ? 'var(--color-on-ink)' : 'var(--color-ink)',
+                  backgroundColor: hasBullets(item.props.text) ? 'var(--color-ink)' : 'transparent',
+                  color: hasBullets(item.props.text) ? 'var(--color-on-ink)' : 'var(--color-ink)',
                 }}
               >
-                {f === 'sans' ? 'Sans' : f === 'hand' ? 'Hand' : 'Serif'}
+                <ListBullets size={16} aria-hidden="true" />
               </button>
-            ))}
-            <button
-              type="button"
-              onClick={cycleAlign}
-              className={btnBase}
-              title={`Text alignment: ${item.props.align}`}
-              aria-label={`Text alignment: ${item.props.align}. Click to change.`}
-              style={{ color: 'var(--color-ink)' }}
-            >
-              {alignIcon(item.props.align)}
-            </button>
-            <button
-              type="button"
-              aria-expanded={styleOpen}
-              onClick={() => setStyleOpen((o) => !o)}
-              className={btnBase}
-              style={{
-                backgroundColor: styleOpen ? 'var(--color-pastel-cream)' : 'transparent',
-                color: 'var(--color-ink)',
-              }}
-            >
-              <SlidersHorizontal size={15} aria-hidden="true" />
-              Style
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditingId(item.id)}
-              className={btnBase}
-              aria-label="Edit text"
-              style={{ color: 'var(--color-ink)' }}
-            >
-              <PencilSimple size={15} aria-hidden="true" />
-            </button>
+            </Tooltip>
+            <Tooltip label="Add emoji">
+              <button
+                type="button"
+                aria-expanded={emojiOpen}
+                aria-label="Add emoji to text"
+                onClick={() => {
+                  setEmojiOpen((o) => !o);
+                  setStyleOpen(false);
+                }}
+                className={btnBase}
+                style={{
+                  backgroundColor: emojiOpen ? 'var(--color-pastel-butter)' : 'transparent',
+                  color: 'var(--color-ink)',
+                }}
+              >
+                <Smiley size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Weight, size, color & highlight">
+              <button
+                type="button"
+                aria-expanded={styleOpen}
+                onClick={() => {
+                  setStyleOpen((o) => !o);
+                  setEmojiOpen(false);
+                }}
+                className={btnBase}
+                style={{
+                  backgroundColor: styleOpen ? 'var(--color-pastel-cream)' : 'transparent',
+                  color: 'var(--color-ink)',
+                }}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                Style
+              </button>
+            </Tooltip>
+            <Tooltip label="Edit text">
+              <button
+                type="button"
+                onClick={() => setEditingId(item.id)}
+                className={btnBase}
+                aria-label="Edit text"
+                style={{ color: 'var(--color-ink)' }}
+              >
+                <PencilSimple size={15} aria-hidden="true" />
+              </button>
+            </Tooltip>
             <Divider />
           </>
         )}
@@ -1023,57 +1157,64 @@ export function ContextualToolbar() {
         {item.type === 'stamp' && (
           <>
             {(['rect', 'pill', 'round'] as const).map((shape) => (
-              <button
+              <Tooltip
                 key={shape}
-                type="button"
-                aria-pressed={item.props.shape === shape}
-                onClick={() => {
-                  const nextW = shape === 'round' ? 92 : 126;
-                  const nextH = shape === 'round' ? 92 : 40;
-                  commitItemUpdate(
-                    item.id,
-                    { width: item.width, height: item.height, props: { shape: item.props.shape } },
-                    { width: nextW, height: nextH, props: { shape } },
-                    true,
-                  );
-                }}
-                className={`${btnBase} capitalize`}
-                style={{
-                  backgroundColor: item.props.shape === shape ? 'var(--color-ink)' : 'transparent',
-                  color: item.props.shape === shape ? 'var(--color-on-ink)' : 'var(--color-ink)',
-                }}
+                label={shape === 'rect' ? 'Rectangle stamp' : shape === 'pill' ? 'Pill stamp' : 'Round stamp'}
               >
-                {shape}
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={item.props.shape === shape}
+                  onClick={() => {
+                    const nextW = shape === 'round' ? 92 : 126;
+                    const nextH = shape === 'round' ? 92 : 40;
+                    commitItemUpdate(
+                      item.id,
+                      { width: item.width, height: item.height, props: { shape: item.props.shape } },
+                      { width: nextW, height: nextH, props: { shape } },
+                      true,
+                    );
+                  }}
+                  className={`${btnBase} capitalize`}
+                  style={{
+                    backgroundColor: item.props.shape === shape ? 'var(--color-ink)' : 'transparent',
+                    color: item.props.shape === shape ? 'var(--color-on-ink)' : 'var(--color-ink)',
+                  }}
+                >
+                  {shape}
+                </button>
+              </Tooltip>
             ))}
             <div className="flex shrink-0 items-center gap-1 px-1">
-              {INK_COLORS.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  aria-label={`Set stamp ink ${hex}`}
-                  aria-pressed={item.props.inkColor === hex}
-                  onClick={() => patchProps({ inkColor: hex }, { inkColor: item.props.inkColor })}
-                  className="h-5 w-5 rounded-full"
-                  style={{
-                    backgroundColor: hex,
-                    outline:
-                      item.props.inkColor === hex ? '2px solid var(--color-selection)' : 'none',
-                    outlineOffset: '1px',
-                  }}
-                />
+              {INK_SWATCHES.map((sw) => (
+                <Tooltip key={sw.hex} label={sw.label}>
+                  <button
+                    type="button"
+                    aria-label={`Set stamp ink ${sw.label}`}
+                    aria-pressed={item.props.inkColor === sw.hex}
+                    onClick={() => patchProps({ inkColor: sw.hex }, { inkColor: item.props.inkColor })}
+                    className="h-5 w-5 rounded-full"
+                    style={{
+                      backgroundColor: sw.hex,
+                      outline:
+                        item.props.inkColor === sw.hex ? '2px solid var(--color-selection)' : 'none',
+                      outlineOffset: '1px',
+                    }}
+                  />
+                </Tooltip>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => setEditingId(item.id)}
-              className={btnBase}
-              aria-label="Edit stamp text"
-              style={{ color: 'var(--color-ink)' }}
-            >
-              <PencilSimple size={15} aria-hidden="true" />
-              Edit
-            </button>
+            <Tooltip label="Edit stamp text">
+              <button
+                type="button"
+                onClick={() => setEditingId(item.id)}
+                className={btnBase}
+                aria-label="Edit stamp text"
+                style={{ color: 'var(--color-ink)' }}
+              >
+                <PencilSimple size={15} aria-hidden="true" />
+                Edit
+              </button>
+            </Tooltip>
             <Divider />
           </>
         )}
@@ -1082,36 +1223,39 @@ export function ContextualToolbar() {
         {item.type === 'doodle' && (
           <>
             <div className="flex shrink-0 items-center gap-1 px-1">
-              {INK_COLORS.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  aria-label={`Set doodle color ${hex}`}
-                  aria-pressed={item.props.strokeColor === hex}
-                  onClick={() =>
-                    patchProps({ strokeColor: hex }, { strokeColor: item.props.strokeColor })
-                  }
-                  className="h-5 w-5 rounded-full"
-                  style={{
-                    backgroundColor: hex,
-                    outline:
-                      item.props.strokeColor === hex ? '2px solid var(--color-selection)' : 'none',
-                    outlineOffset: '1px',
-                  }}
-                />
+              {INK_SWATCHES.map((sw) => (
+                <Tooltip key={sw.hex} label={sw.label}>
+                  <button
+                    type="button"
+                    aria-label={`Set doodle color ${sw.label}`}
+                    aria-pressed={item.props.strokeColor === sw.hex}
+                    onClick={() =>
+                      patchProps({ strokeColor: sw.hex }, { strokeColor: item.props.strokeColor })
+                    }
+                    className="h-5 w-5 rounded-full"
+                    style={{
+                      backgroundColor: sw.hex,
+                      outline:
+                        item.props.strokeColor === sw.hex ? '2px solid var(--color-selection)' : 'none',
+                      outlineOffset: '1px',
+                    }}
+                  />
+                </Tooltip>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                patchProps({ flipX: !item.props.flipX }, { flipX: Boolean(item.props.flipX) })
-              }
-              className={btnBase}
-              aria-label="Flip doodle horizontally"
-              style={{ color: 'var(--color-ink)' }}
-            >
-              <FlipHorizontal size={16} aria-hidden="true" />
-            </button>
+            <Tooltip label="Flip horizontally">
+              <button
+                type="button"
+                onClick={() =>
+                  patchProps({ flipX: !item.props.flipX }, { flipX: Boolean(item.props.flipX) })
+                }
+                className={btnBase}
+                aria-label="Flip doodle horizontally"
+                style={{ color: 'var(--color-ink)' }}
+              >
+                <FlipHorizontal size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
             <Divider />
           </>
         )}
@@ -1119,145 +1263,137 @@ export function ContextualToolbar() {
         {/* Cutout heading options */}
         {item.type === 'title_cutout' && (
           <>
-            <button
-              type="button"
-              onClick={() => setEditingId(item.id)}
-              className={btnBase}
-              aria-label="Edit cutout title"
-              style={{ color: 'var(--color-ink)' }}
-            >
-              <PencilSimple size={15} aria-hidden="true" />
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={() => patchProps({ seed: randomSeed() }, { seed: item.props.seed })}
-              className={btnBase}
-              aria-label="Shuffle letter cutout scraps"
-              title="Shuffle scraps"
-              style={{ color: 'var(--color-ink)' }}
-            >
-              <Shuffle size={15} aria-hidden="true" />
-              Shuffle
-            </button>
+            <Tooltip label="Edit heading text">
+              <button
+                type="button"
+                onClick={() => setEditingId(item.id)}
+                className={btnBase}
+                aria-label="Edit cutout title"
+                style={{ color: 'var(--color-ink)' }}
+              >
+                <PencilSimple size={15} aria-hidden="true" />
+                Edit
+              </button>
+            </Tooltip>
+            <Tooltip label="Shuffle paper scraps">
+              <button
+                type="button"
+                onClick={() => patchProps({ seed: randomSeed() }, { seed: item.props.seed })}
+                className={btnBase}
+                aria-label="Shuffle letter cutout scraps"
+                style={{ color: 'var(--color-ink)' }}
+              >
+                <Shuffle size={15} aria-hidden="true" />
+                Shuffle
+              </button>
+            </Tooltip>
             <Divider />
           </>
         )}
 
         {/* Universal single-pointer scale / rotate / reorder / duplicate / delete */}
-        <button
-          type="button"
-          onClick={() => scaleBy(0.9)}
-          aria-label="Make piece smaller"
-          title="Smaller"
-          className={btnBase}
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <MagnifyingGlassMinus size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => scaleBy(1.12)}
-          aria-label="Make piece larger"
-          title="Larger"
-          className={btnBase}
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <MagnifyingGlassPlus size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => rotateBy(-8)}
-          aria-label="Rotate left"
-          title="Rotate left"
-          className={btnBase}
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <ArrowsCounterClockwise size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => rotateBy(8)}
-          aria-label="Rotate right"
-          title="Rotate right"
-          className={btnBase}
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <ArrowsClockwise size={15} aria-hidden="true" />
-        </button>
+        <Tooltip label="Smaller">
+          <button
+            type="button"
+            onClick={() => scaleBy(0.9)}
+            aria-label="Make piece smaller"
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <MagnifyingGlassMinus size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Larger">
+          <button
+            type="button"
+            onClick={() => scaleBy(1.12)}
+            aria-label="Make piece larger"
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <MagnifyingGlassPlus size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Rotate left">
+          <button
+            type="button"
+            onClick={() => rotateBy(-8)}
+            aria-label="Rotate left"
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <ArrowsCounterClockwise size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Rotate right">
+          <button
+            type="button"
+            onClick={() => rotateBy(8)}
+            aria-label="Rotate right"
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <ArrowsClockwise size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
 
         <Divider />
 
-        <button
-          type="button"
-          onClick={() => reorderItem(item.id, 'backward')}
-          aria-label="Send backward"
-          title="Send backward ([)"
-          className={btnBase}
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <ArrowDown size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => reorderItem(item.id, 'forward')}
-          aria-label="Bring forward"
-          title="Bring forward (])"
-          className={btnBase}
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <ArrowUp size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setTagsOpen((o) => !o);
-            setStyleOpen(false);
-          }}
-          aria-expanded={tagsOpen}
-          aria-label="Edit item tags"
-          title="Tags"
-          className={btnBase}
-          style={{
-            backgroundColor: tagsOpen ? 'var(--color-pastel-lavender)' : 'transparent',
-            color: 'var(--color-ink)',
-          }}
-        >
-          <Tag size={15} aria-hidden="true" />
-          {itemTags.length > 0 && (
-            <span className="text-[10px] font-bold tabular-nums">{itemTags.length}</span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setItemMeta(item.id, { locked: true })}
-          aria-label="Lock piece"
-          title="Lock piece"
-          className={btnBase}
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <LockSimpleOpen size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => duplicateItem(item.id)}
-          aria-label="Duplicate piece"
-          title="Duplicate (Ctrl/Cmd+D)"
-          className={btnBase}
-          style={{ color: 'var(--color-ink)' }}
-        >
-          <Copy size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => deleteItem(item.id)}
-          aria-label="Delete piece"
-          title="Delete"
-          className={btnBase}
-          style={{ color: 'var(--color-error)' }}
-        >
-          <Trash size={15} aria-hidden="true" />
-        </button>
+        <Tooltip label="Send backward" shortcut="[">
+          <button
+            type="button"
+            onClick={() => reorderItem(item.id, 'backward')}
+            aria-label="Send backward"
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <ArrowDown size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Bring forward" shortcut="]">
+          <button
+            type="button"
+            onClick={() => reorderItem(item.id, 'forward')}
+            aria-label="Bring forward"
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <ArrowUp size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Lock piece">
+          <button
+            type="button"
+            onClick={() => setItemMeta(item.id, { locked: true })}
+            aria-label="Lock piece"
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <LockSimpleOpen size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Duplicate" shortcut="Ctrl/Cmd+D">
+          <button
+            type="button"
+            onClick={() => duplicateItem(item.id)}
+            aria-label="Duplicate piece"
+            className={btnBase}
+            style={{ color: 'var(--color-ink)' }}
+          >
+            <Copy size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Delete" shortcut="Del">
+          <button
+            type="button"
+            onClick={() => deleteItem(item.id)}
+            aria-label="Delete piece"
+            className={btnBase}
+            style={{ color: 'var(--color-error)' }}
+          >
+            <Trash size={15} aria-hidden="true" />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
@@ -1311,21 +1447,22 @@ function FastenerControls({
           <SectionLabel>Color</SectionLabel>
           <div className="flex items-center gap-1.5">
             {NOTE_SWATCHES.map((sw) => (
-              <button
-                key={sw.key}
-                type="button"
-                aria-label={`Fastener color ${sw.label}`}
-                aria-pressed={tapeColor === sw.key}
-                onClick={() => onChangeTapeColor(sw.key)}
-                className="h-5 w-5 rounded-full"
-                style={{
-                  backgroundColor: sw.hex,
-                  border:
-                    tapeColor === sw.key
-                      ? '2px solid var(--color-ink)'
-                      : '1px solid rgba(46,42,38,0.22)',
-                }}
-              />
+              <Tooltip key={sw.key} label={sw.label}>
+                <button
+                  type="button"
+                  aria-label={`Fastener color ${sw.label}`}
+                  aria-pressed={tapeColor === sw.key}
+                  onClick={() => onChangeTapeColor(sw.key)}
+                  className="h-5 w-5 rounded-full"
+                  style={{
+                    backgroundColor: sw.hex,
+                    border:
+                      tapeColor === sw.key
+                        ? '2px solid var(--color-ink)'
+                        : '1px solid rgba(46,42,38,0.22)',
+                  }}
+                />
+              </Tooltip>
             ))}
           </div>
         </div>
@@ -1349,11 +1486,12 @@ function ChipButton({
   active,
   onClick,
   children,
+  ...rest
 }: {
   active: boolean;
   onClick: () => void;
   children: React.ReactNode;
-}) {
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
@@ -1365,6 +1503,7 @@ function ChipButton({
         color: active ? 'var(--color-on-ink)' : 'var(--color-ink)',
         border: '1px solid var(--color-border)',
       }}
+      {...rest}
     >
       {children}
     </button>

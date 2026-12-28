@@ -41,12 +41,12 @@
   --color-saving: #8B7020;
   --color-offline: #8C6268;
 
-  /* Typography */
-  --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  --font-hand: "Caveat", cursive;
-  --font-serif: "Fraunces", Georgia, serif;
-  --font-display: "DM Sans", system-ui, sans-serif;
-  --font-italic-serif: "Playfair Display", Georgia, serif;
+  /* Typography (with explicit color emoji fallbacks across OSes & exports) */
+  --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-hand: "Caveat", cursive, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-serif: "Fraunces", Georgia, serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-display: "DM Sans", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-italic-serif: "Playfair Display", Georgia, serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
 
   /* Spacing (4px base) */
   --space-1: 4px;

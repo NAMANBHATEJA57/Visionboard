@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { DownloadSimple, GearSix, Layout, MagnifyingGlass, Play, Question, SignIn, SignOut, Stack, UsersThree } from '@phosphor-icons/react';
+import { DownloadSimple, GearSix, Layout, Play, Question, SignIn, SignOut, Stack, UsersThree } from '@phosphor-icons/react';
 import { useBoardStore } from '@/store/useBoardStore';
 
 function getInitials(name: string): string {
@@ -95,29 +95,15 @@ export function TopRightCluster() {
         </div>
       )}
 
-      {/* Compact Search / Layers / Present pill on laptops, desktops & landscape iPads */}
+      {/* Compact Layers (with search & filter) / Present pill on laptops, desktops & landscape iPads */}
       <div className="floating-panel hidden h-11 items-center gap-0.5 rounded-full p-1 lg:flex">
-        <button
-          type="button"
-          onClick={() => setActivePanel(activePanel === 'search' ? 'none' : 'search')}
-          aria-label="Search and filter items"
-          aria-pressed={activePanel === 'search'}
-          title="Search & filter (Ctrl/Cmd+F)"
-          className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5"
-          style={{
-            backgroundColor: activePanel === 'search' ? 'var(--color-ink)' : 'transparent',
-            color: activePanel === 'search' ? 'var(--color-on-ink)' : 'var(--color-ink)',
-          }}
-        >
-          <MagnifyingGlass size={17} aria-hidden="true" />
-        </button>
         <button
           type="button"
           data-tour="btn-layers"
           onClick={() => setActivePanel(activePanel === 'layers' ? 'none' : 'layers')}
-          aria-label="Open layers panel"
+          aria-label="Open layers, search and filter"
           aria-pressed={activePanel === 'layers'}
-          title="Layers"
+          title="Layers, search & filter (Ctrl/Cmd+F)"
           className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5"
           style={{
             backgroundColor: activePanel === 'layers' ? 'var(--color-ink)' : 'transparent',

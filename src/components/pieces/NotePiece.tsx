@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { generateTornClipPath } from '@shared/prng';
 import type { NoteColor, NoteItemProps } from '@shared/types';
+import { continueBulletOnNewline } from '@/lib/textFormat';
 import { WashiTape } from './WashiTape';
 
 const NOTE_FILL: Record<NoteColor, string> = {
@@ -105,6 +106,20 @@ export function NotePiece({
               if (e.key === 'Escape') {
                 e.preventDefault();
                 commitOnce(e.currentTarget.value);
+              } else if (e.key === 'Enter' && e.shiftKey) {
+                const el = e.currentTarget;
+                const next = continueBulletOnNewline(
+                  el.value,
+                  el.selectionStart ?? el.value.length,
+                  el.selectionEnd ?? el.value.length,
+                );
+                if (next) {
+                  e.preventDefault();
+                  setDraft(next.value);
+                  window.requestAnimationFrame(() => {
+                    textareaRef.current?.setSelectionRange(next.cursor, next.cursor);
+                  });
+                }
               } else if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 commitOnce(e.currentTarget.value);

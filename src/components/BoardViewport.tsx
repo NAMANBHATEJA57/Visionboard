@@ -90,7 +90,6 @@ export function BoardViewport({ ref, onViewportChange, presentationStops }: Boar
   const presentationStopIndex = useBoardStore((s) => s.presentationStopIndex);
   const searchQuery = useBoardStore((s) => s.searchQuery);
   const filterType = useBoardStore((s) => s.filterType);
-  const filterTags = useBoardStore((s) => s.filterTags);
   const focusTarget = useBoardStore((s) => s.focusTarget);
   const highlightedItemId = useBoardStore((s) => s.highlightedItemId);
   const selectedId = useBoardStore((s) => s.selectedId);
@@ -138,7 +137,7 @@ export function BoardViewport({ ref, onViewportChange, presentationStops }: Boar
   const hasSearchFilter =
     !presentationMode &&
     !previewVersion &&
-    (searchQuery.trim() !== '' || filterType !== 'all' || filterTags.length > 0);
+    (searchQuery.trim() !== '' || filterType !== 'all');
 
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -439,7 +438,8 @@ export function BoardViewport({ ref, onViewportChange, presentationStops }: Boar
       if (mod && e.key.toLowerCase() === 'f') {
         if (!presentationMode) {
           e.preventDefault();
-          setActivePanel('search');
+          setActivePanel('layers');
+          window.dispatchEvent(new Event('vb:focus-layer-search'));
         }
         return;
       }
@@ -686,8 +686,21 @@ export function BoardViewport({ ref, onViewportChange, presentationStops }: Boar
 
     pointersRef.current.set(e.pointerId, { x: sx, y: sy });
 
+    // Blur any active inline piece editor BEFORE pointer capture or clearing editingId so its onBlur commits the draft
+    const flushActiveEditor = () => {
+      const activeEl = document.activeElement;
+      if (
+        useBoardStore.getState().editingId &&
+        (activeEl instanceof HTMLTextAreaElement || activeEl instanceof HTMLInputElement) &&
+        activeEl.closest('[data-board-item]')
+      ) {
+        activeEl.blur();
+      }
+    };
+
     // Two-finger pinch gesture on touch screens
     if (pointersRef.current.size === 2) {
+      flushActiveEditor();
       setFollowingClientId(null);
       const pts = Array.from(pointersRef.current.values());
       pinchStateRef.current = {
@@ -701,6 +714,7 @@ export function BoardViewport({ ref, onViewportChange, presentationStops }: Boar
 
     // Freeform doodle drawing mode
     if (!isReadOnly && activeTool === 'draw' && e.button === 0) {
+      flushActiveEditor();
       el.setPointerCapture(e.pointerId);
       const wp = screenToWorld(sx, sy, viewportRef.current);
       setDrawPoints([[wp.x, wp.y]]);
@@ -712,6 +726,7 @@ export function BoardViewport({ ref, onViewportChange, presentationStops }: Boar
 
     // Shift+drag marquee multi-select on empty canvas
     if (!isReadOnly && onEmptyCanvas && e.shiftKey && e.button === 0) {
+      flushActiveEditor();
       el.setPointerCapture(e.pointerId);
       const startWp = screenToWorld(sx, sy, viewportRef.current);
       const box: MarqueeBox = { startX: startWp.x, startY: startWp.y, curX: startWp.x, curY: startWp.y };
@@ -765,6 +780,7 @@ export function BoardViewport({ ref, onViewportChange, presentationStops }: Boar
 
     // Single-pointer empty-canvas pan (or Space+drag / middle click)
     if (onEmptyCanvas || spaceDownRef.current || e.button === 1) {
+      flushActiveEditor();
       setSelectedId(null);
       setEditingId(null);
       const startX = e.clientX;
@@ -948,7 +964,7 @@ export function BoardViewport({ ref, onViewportChange, presentationStops }: Boar
           .map((item) => {
             const dimmed =
               hasSearchFilter &&
-              !itemMatchesFilters(item, searchQuery, filterType, filterTags);
+              !itemMatchesFilters(item, searchQuery, filterType, []);
             return (
               <BoardItemView
                 key={item.id}
